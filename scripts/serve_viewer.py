@@ -174,11 +174,11 @@ def discover(root=ROOT):
                     title += " · No smoothing"
                 title += f" · {data.get('config', {}).get('refinement_rounds', 5)} rounds"
                 camera_kind = "optimized"
-                note = f"Native Keystone refinement; {data.get('unique_inputs', 0)} eligible images, {camera_count} optimized cameras. Layout comparison pending."
+                note = f"Keystone refined {camera_count} cameras from {data.get('unique_inputs', 0)} eligible images."
                 if data.get("components"):
                     note += f" {len(data['components'])} independent groups; their relative placement is unverified."
             if str(data.get("method", "")).startswith("VidMap + ") and data.get("config", {}).get("depth_scale_filtering") == "pr70":
-                title += " · Depth-scale fix (PR 70)"
+                title += " · Scale-aware depth masks"
             control = data.get("camera_control", {})
             if str(data.get("method", "")).startswith("ImLoc-style") and control.get("config", {}).get("matcher") == "RoMa-Omega":
                 initial = (control.get("initialization") or {}).get("config", {})

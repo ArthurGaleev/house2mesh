@@ -49,7 +49,7 @@ It reproduces [Miguel-OYeah's change to cvg/vidmap](https://github.com/cvg/vidma
 against the [pinned base and head revisions](runtime/vidmap/pr70.json).
 Applying it changes bundle-adjustment depth masks, residual scaling and
 retriangulation and adds regression tests. House2Mesh applies this optional
-change in a separate copy. The default recipe uses the pinned base version.
+change in a separate copy. The default pipeline uses the pinned base version.
 
 | Component | Code | Weights |
 | --- | --- | --- |

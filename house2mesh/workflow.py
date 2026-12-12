@@ -46,8 +46,39 @@ def write_json(path, value):
 def source_identity(root):
     files = [*root.glob("house2mesh/*.py"), *root.glob("scripts/**/*.py"), *root.glob("scripts/**/*.sh"),
              *root.glob("runtime/**/*.json"), *root.glob("runtime/**/*.toml"), *root.glob("runtime/**/*.lock"),
-             *root.glob("runtime/**/*.txt"), root / "pixi.lock", root / "h2m"]
+             *root.glob("runtime/**/*.txt"), *root.glob("runtime/**/*.patch"),
+             root / "pixi.lock", root / "pixi.toml", root / "pyproject.toml", root / "h2m"]
     return {str(p.relative_to(root)): file_hash(p) for p in sorted(set(files)) if p.is_file()}
+
+
+def source_commit(root):
+    if not (root / ".git").exists():
+        return None
+    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def pinned_revisions(root):
+    """Record declared upstream revisions separately from stage runtime checks."""
+    pins = {}
+
+    def visit(name, obj):
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key.endswith("revision") and isinstance(value, str):
+                    pins[name + "/" + key] = value
+                else:
+                    visit(name + "/" + key, value)
+
+    for path in sorted(root.glob("runtime/*/*.json")):
+        visit(path.relative_to(root).as_posix(), json.loads(path.read_text()))
+    return pins
+
+
+def stage_artifacts(out, step):
+    directory = out / step["output"]
+    names = ("run.json", "primary.glb", "camera_export_check.json", "completion_check.json", "import.json")
+    return [str((directory / name).relative_to(out)) for name in names if (directory / name).is_file()]
 
 
 def stream_command(command, log, root):
@@ -81,7 +112,7 @@ def stage_command(step, out, resume):
     return command
 
 
-def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT):
+def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT, *, settings=None):
     photos, out, root = Path(photos).resolve(), Path(out).resolve(), Path(root).resolve()
     inputs = {key: Path(value).resolve() for key, value in inputs.items()}
     if resume and any(step["launcher"] == "reconstruct" for step in plan):
@@ -104,21 +135,25 @@ def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT):
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Another process owns this workflow") from None
-        identity = {"recipe": recipe, "plan": plan, "photos": str(photos),
+        config = settings if settings is not None else recipe
+        config_path = out / "config.json"
+        identity = {"recipe": recipe, "plan": plan, "photos": str(photos), "config_sha256": digest(config),
                     "inputs": {k: str(v) for k, v in inputs.items()}, "source": source_identity(root),
                     "models_root": str(models_root())}
         manifest = out / "workflow.json"
         if resume:
             record = json.loads(manifest.read_text())
-            if record.get("identity_sha256") != digest(identity):
+            if record.get("identity_sha256") != digest(identity) or json.loads(config_path.read_text()) != config:
                 raise ValueError("Recipe, paths, backend or source changed; do not mix a resumed experiment")
         else:
             # Recheck under ownership: two fresh invocations must not race.
             if manifest.exists():
                 raise ValueError("Workflow already exists; use --resume")
             record = {"schema_version": 1, "id": recipe["id"], "identity_sha256": digest(identity),
+                      "source_commit": source_commit(root), "pinned_revisions": pinned_revisions(root),
                       "identity": identity, "started_utc": datetime.now(timezone.utc).isoformat(),
                       "steps": [{**step, "status": "pending"} for step in plan]}
+            write_json(config_path, config)
         logs = out / "logs"
         logs.mkdir(exist_ok=True)
         record["status"] = "running"
@@ -139,7 +174,8 @@ def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT):
                     log.write(heading)
                     log.flush()
                     code = stream_command(command, log, root)
-                    row.update(exit_code=code, status="completed" if code == 0 else "failed")
+                    row.update(exit_code=code, status="completed" if code == 0 else "failed",
+                               artifacts=stage_artifacts(out, step))
                     write_json(manifest, record)
                     if code:
                         raise RuntimeError(f"Stage {step['id']} exited {code}; inspect {logs / 'live.log'}")

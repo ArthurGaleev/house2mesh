@@ -1,0 +1,9 @@
+{
+  "pipeline": "vidmap",
+  "matcher": "romaomega",
+  "calibration": "da3",
+  "depth_window": 5,
+  "temporal_smoothing": "off",
+  "depth_source": "native",
+  "voxel": 0.04
+}

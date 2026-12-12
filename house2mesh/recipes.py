@@ -1,14 +1,12 @@
-"""Resolve built-in recipes and render their stages without loading a model."""
+"""Validate and render explicit stage plans without importing model dependencies."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import re
 import string
 
 from .assets import ROOT
 
-DEFAULT = "preferred-house"
 CONFIGS = ROOT / "configs"
 STAGE_SCRIPT = Path("scripts/stage.sh")
 RUNTIMES = {
@@ -23,32 +21,7 @@ RUNTIMES = {
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
 
 
-def recipes(include_experiments=False):
-    """List primary recipes first, then optional comparisons and reuse jobs."""
-    paths = sorted(CONFIGS.glob("*.json"), key=lambda p: (p.stem != DEFAULT, p.stem))
-    if include_experiments:
-        paths.extend(sorted((CONFIGS / "experiments").glob("*.json")))
-    for path in paths:
-        yield load_recipe(path)
-
-
-def resolve_recipe(value):
-    """Accept a short built-in name or an explicit JSON path."""
-    if NAME.fullmatch(value):
-        for directory in (CONFIGS, CONFIGS / "experiments"):
-            path = directory / (value + ".json")
-            if path.is_file():
-                return path
-        raise ValueError(f"Unknown recipe {value!r}. Run './h2m list --all' to see available names.")
-    path = Path(value).expanduser().resolve()
-    # Preserve commands from before the three primary recipes moved up one level.
-    if not path.exists() and path.parent == CONFIGS / "experiments" and (CONFIGS / path.name).is_file():
-        return CONFIGS / path.name
-    return path
-
-
-def load_recipe(path):
-    recipe = json.loads(path.read_text())
+def validate_recipe(recipe):
     allowed = {"schema_version", "id", "description", "notes", "requires", "inputs", "steps", "result_notes"}
     if not isinstance(recipe, dict) or set(recipe) - allowed or recipe.get("schema_version") != 1:
         raise ValueError("Unsupported recipe schema or unknown fields")

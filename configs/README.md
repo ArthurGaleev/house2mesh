@@ -1,29 +1,35 @@
-# Reconstruction recipes
+# Experiment settings
 
-Use `./h2m list` for the recommended recipes and `./h2m list --all` for the
-[full set](experiments/). Pass a name or JSON file with `--config`.
-
-| Recipe | Camera refinement | Depth |
-| --- | --- | --- |
-| [preferred-house](preferred-house.json) (default) | VidMap → conditioned Keystone with LoMa-B | Fixed-camera RoMa-Ω |
-| [vidmap-omega-dense](vidmap-omega-dense.json) | VidMap | Fixed-camera RoMa-Ω |
-| [vidmap-omega-w5-pr70](vidmap-omega-w5-pr70.json) | VidMap with the PR70 correction | Native VidMap |
+`./h2m list` shows pipelines for fresh photos. Add `--all` to include methods
+that reuse saved cameras or matches. Supply each listed input with `--input NAME=PATH`.
 
 ```sh
-./h2m run --config vidmap-omega-dense --photos photos --out output/direct --device cuda --dry-run
+./h2m run --pipeline vidmap --show-config
+./h2m run --config configs/vidmap.json --photos photos --device cuda --out output/base
+./h2m run --config output/base/config.json --photos photos --device cuda --out output/w7 --depth-window 7
 ```
 
-Remove `--dry-run` to execute. Give each run its own output directory.
-The workflow saves `workflow.json`, `logs/live.log` and a directory per stage.
-For recipes with named inputs, supply each one as `--input NAME=PATH`.
-For example, `--input seed=output/house/vidmap` selects an existing VidMap stage.
+Flags override the JSON file. Unspecified settings use pipeline defaults.
+Use `./h2m run --help` for all options. The [example](vidmap.json) uses the
+same VidMap camera settings as the default pipeline.
 
-The [default setup](../README.md#quick-start) covers all three recipes above.
-Other methods may need `./h2m setup --gluemap pi3x` (also `pi3` or `vggt_omega`),
-`sh scripts/setup_solv3r.sh` or the [LoMa-R checkpoint](../scripts/download_keystone_loma_r.py).
-The classical baseline uses `--device cpu` and `sh scripts/bootstrap.sh`.
+| Method | Parameters to vary |
+| --- | --- |
+| VidMap | `--matcher`, `--calibration`, `--depth-window` (odd number of views), `--temporal-smoothing` |
+| Keystone | `--keystone-matcher`, `--refinement-rounds`, `--refinement-coordinates` |
+| RoMa-Ω depth | `--neighbours`, `--depth-max-side` |
+| GLUEMAP | `--model` selects `vggt_omega`, `pi3x` or `pi3`. Install the same model with `./h2m setup --gluemap vggt_omega`. |
+| DA3 Streaming | `--chunk-size`, `--overlap` |
 
-To tune a recipe, copy its JSON and change the stage arguments. All three use
-five-view VidMap priors with temporal smoothing off. Voxel sizes are in the
-reconstruction’s own units and may need adjustment for a different capture.
-[Comparison results](../docs/results.md)
+`--voxel` controls final fusion in arbitrary export units. Start at `0.04` and
+adjust for your capture’s scale. Smaller voxels can increase memory use sharply.
+Use `gluemap-reference` with `--input reference=PATH` for a shared export scale.
+
+By default runs go to `output/<pipeline>/`. The portable `config.json` stores
+method settings. `workflow.json` records paths, commands, dependency pins and
+artifacts. Keep the same checkout, inputs, options and output path for `--resume`.
+The CPU-only classical pipeline requires a fresh output for each run.
+
+For existing weights, set `HOUSE2MESH_MODELS_DIR` and run `./h2m setup --preloaded`.
+Solv3R needs `sh scripts/setup_solv3r.sh`. LoMa-R needs its
+[additional checkpoint](../scripts/download_keystone_loma_r.py) in the Keystone environment.
