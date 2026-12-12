@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "vidmap-omega-dense",
+  "description": "Use VidMap cameras directly with RoMa-Ω depth",
+  "requires": [
+    "vidmap",
+    "omega",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "vidmap",
+      "launcher": "reconstruct-vidmap",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--out",
+        "{out}/vidmap",
+        "--device",
+        "{device}",
+        "--matcher",
+        "romaomega",
+        "--calibration",
+        "da3",
+        "--native-depth-window",
+        "5",
+        "--temporal-smoothing",
+        "off",
+        "--depth-scale-filtering",
+        "unpatched",
+        "--depth-source",
+        "native",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04"
+      ]
+    },
+    {
+      "id": "mesh",
+      "launcher": "reconstruct-imloc",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--camera-run",
+        "{out}/vidmap",
+        "--out",
+        "{out}/mesh",
+        "--device",
+        "{device}",
+        "--neighbours",
+        "12",
+        "--depth-max-side",
+        "504",
+        "--voxel",
+        "0.038942001372527235"
+      ]
+    }
+  ],
+  "notes": [
+    "Matches the selected VidMap-only / Omega reference, using the original unpatched five-view, no-temporal-smoothing seed.",
+    "The voxel records the original-house comparison in arbitrary export units. Another capture requires an explicitly chosen voxel.",
+    "Computes all stages from fresh photos and weights; historical matches or camera outputs are not required."
+  ]
+}

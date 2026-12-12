@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "keystone-gluemap-omega",
+  "description": "Saved GLUEMAP components -> unguarded conditioned LoMa-B -> Omega",
+  "requires": [
+    "keystone",
+    "omega",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "keystone",
+      "launcher": "reconstruct-keystone",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--initializer",
+        "gluemap",
+        "--init-run",
+        "{seed}",
+        "--out",
+        "{out}/keystone",
+        "--device",
+        "{device}",
+        "--matcher",
+        "loma-b",
+        "--refinement-rounds",
+        "5",
+        "--refinement-coordinates",
+        "conditioned",
+        "--gluemap-join-filter",
+        "none",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04",
+        "--camera-only"
+      ]
+    },
+    {
+      "id": "mesh",
+      "launcher": "reconstruct-imloc",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--camera-run",
+        "{out}/keystone",
+        "--out",
+        "{out}/mesh",
+        "--device",
+        "{device}",
+        "--neighbours",
+        "12",
+        "--depth-max-side",
+        "504",
+        "--voxel",
+        "0.04"
+      ]
+    }
+  ],
+  "inputs": {
+    "seed": "Completed native GLUEMAP export from the same photos"
+  },
+  "notes": [
+    "Diagnostic comparison: existing Pi3X/VGGT-Omega runs made false WC and facade joins.",
+    "The DG++ guard is explicitly off; retain separate native components as the control."
+  ]
+}

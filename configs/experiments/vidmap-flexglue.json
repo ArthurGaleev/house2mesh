@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "vidmap-flexglue",
+  "description": "Original one-view flexglue / native-depth control",
+  "requires": [
+    "vidmap",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "vidmap",
+      "launcher": "reconstruct-vidmap",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--out",
+        "{out}/vidmap",
+        "--device",
+        "{device}",
+        "--matcher",
+        "flexglue",
+        "--calibration",
+        "da3",
+        "--native-depth-window",
+        "1",
+        "--temporal-smoothing",
+        "on",
+        "--depth-scale-filtering",
+        "unpatched",
+        "--depth-source",
+        "native",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04"
+      ]
+    }
+  ]
+}

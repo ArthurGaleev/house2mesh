@@ -1,0 +1,9 @@
+{
+  "vidmap": {"url": "https://github.com/cvg/vidmap.git", "revision": "b0687390105f8100fe2f853d00b772c7685e9107"},
+  "colmap-vidmap": {"url": "https://github.com/colmap/colmap.git", "revision": "b1972bc226f58e095c8b75bc214f4bb2d8ba57e4"},
+  "pyceres-vidmap": {"url": "https://github.com/cvg/pyceres.git", "revision": "86ffa83b7099bdc46a0c8117f606b54f2d83ff03"},
+  "poselib-vidmap": {"url": "https://github.com/PoseLib/PoseLib.git", "revision": "48b0fdd032534f1d76ffb5bc1536b337d5517c50"},
+  "native_dependencies": "../../pixi.lock",
+  "neural_dependencies": "uv.lock",
+  "dense_da3": "../da3/sources.json"
+}

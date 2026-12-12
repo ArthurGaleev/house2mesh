@@ -1,0 +1,34 @@
+{
+  "source": {"url": "https://github.com/davnords/RoMa-Omega.git", "revision": "24c693a47004ab7dda19005e8e3d0040fecda58d"},
+  "vggt_source_revision": "39a0cb8af88554f15ddcb5354cd52bde588fa014",
+  "matcher": {
+    "url": "https://github.com/davnords/storage/releases/download/romaomega/romaomega.pth",
+    "sha256": "c26409ab0f322b276a2ae571f469c2346c8ccdd95c113edfc9ff048dbb2ffe4d"
+  },
+  "backbone": {
+    "repository": "wincentIsMe/VGGT-Omega",
+    "revision": "1e7413505a5762ff2127cb2259bd9e742a73a021",
+    "filename": "vggt_omega_1b_512.pt",
+    "url": "https://huggingface.co/wincentIsMe/VGGT-Omega/resolve/1e7413505a5762ff2127cb2259bd9e742a73a021/vggt_omega_1b_512.pt",
+    "sha256": "6742f744ff83aee8918d27a5f9008181167034c4311693875bba5a59165233f2",
+    "original_repository": "facebook/VGGT-Omega",
+    "original_revision": "1041e80fc0e911235d3426b0a3d9a81075111a53",
+    "original_file_sha256": "c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934",
+    "variant": "FP32 public mirror; all 1411 state tensors are bitwise identical to the official checkpoint. Either pinned serialization is accepted; record the file actually loaded.",
+    "license": "FAIR Noncommercial Research License"
+  },
+  "vgg19bn_initialization": {
+    "url": "https://download.pytorch.org/models/vgg19_bn-c79401a0.pth",
+    "sha256": "c79401a0cf3cb42714e4182f5868c7a6f4f4534f5df9e956e2bb2098de41cbb6"
+  },
+  "independent_bf16_reference": {
+    "repository": "mlx-community/VGGT-Omega-1B-512-bf16",
+    "revision": "303bf130db6d76194be3b55ad94d0512bece05c1",
+    "sha256": "fb2143a6a1ddd365fc9a7b25edcd1df0da87e5cdae69a0b253be202ea2e4efdc"
+  },
+  "setting": "precise",
+  "low_resolution": 800,
+  "high_resolution": 1280,
+  "bidirectional": true,
+  "pair_microbatch": 1
+}

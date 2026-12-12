@@ -1,0 +1,16 @@
+[
+  {
+    "id": "2026-12-09-omega-star-adapter",
+    "reason": "Only a new vggt_omega model-loading branch and star-stage preprocessing are added. SALAD/DG++ calls request only their own models; the two-view dataset is unchanged. No backbone predictions or tracks are reused.",
+    "files": {
+      "vendor/gluemap/gluemap/datasets/star.py": {
+        "before": "3ffba952ec805b31279f67f367bf06592a6d80ef71715300795768f9e908823a",
+        "after": "a95fcf63168e43ca5dc4146855eceb6c9471d618e66d70604604ae8fb9a57e16"
+      },
+      "vendor/gluemap/gluemap/utils/model_loader.py": {
+        "before": "594a5005905ec5dc155b59f07aaf14c588fadaea700fc2cbd0714a1d07923c74",
+        "after": "0d20cc8b00171deac467d2f1f1d547aa9f59dc17aa20b6fcedbc809165caf153"
+      }
+    }
+  }
+]

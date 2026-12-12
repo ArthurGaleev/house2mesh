@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "omega-mac-complete-house",
+  "description": "Resume saved Mac Omega matching -> conditioned five-round Keystone -> Omega mesh",
+  "requires": [
+    "keystone",
+    "omega",
+    "da3"
+  ],
+  "inputs": {
+    "seed": "Original pre-Keystone VidMap reconstruction",
+    "dense_cache": "Completed compatible image-only Omega dense cache",
+    "meshing_reference": "Checked Keystone control cameras for one global meshing scale",
+    "continuation": "Saved, audited Mac Omega continuation directory; backend and exact matching source stay fixed"
+  },
+  "steps": [
+    {
+      "id": "matching",
+      "launcher": "continue-omega",
+      "args": [
+        "--run",
+        "{continuation}",
+        "--out",
+        "{out}/matching",
+        "--device",
+        "{device}"
+      ]
+    },
+    {
+      "id": "keystone",
+      "launcher": "reconstruct-keystone",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--init-run",
+        "{seed}",
+        "--out",
+        "{out}/keystone",
+        "--device",
+        "{device}",
+        "--matcher",
+        "romaomega",
+        "--omega-import",
+        "{out}/matching/import.json",
+        "--refinement-rounds",
+        "5",
+        "--refinement-coordinates",
+        "conditioned",
+        "--meshing-reference-run",
+        "{meshing_reference}",
+        "--camera-only"
+      ]
+    },
+    {
+      "id": "mesh",
+      "launcher": "reconstruct-imloc",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--camera-run",
+        "{out}/keystone",
+        "--out",
+        "{out}/mesh",
+        "--device",
+        "{device}",
+        "--reuse-matches-from",
+        "{dense_cache}",
+        "--neighbours",
+        "12",
+        "--depth-max-side",
+        "504",
+        "--voxel",
+        "0.039843355946482105"
+      ]
+    }
+  ],
+  "notes": [
+    "Reuses the original fixed DaD observations/pair graph and complete audited Omega shards. Native verification and all five refinement rounds run afresh.",
+    "Uses the same conditioning as the preferred LoMa-B control. This is an experiment, not a demonstrated repair of weak room placement.",
+    "The shared camera-step scale affects export units only; no control poses enter the refinement. Dense fields may be reused; depths and fusion are fresh.",
+    "The voxel is for the original house comparison; select explicit mesh units for another capture.",
+    "Explicitly selected full workflow. A stopped/failed matching stage prevents later stages; no automatic restart."
+  ]
+}

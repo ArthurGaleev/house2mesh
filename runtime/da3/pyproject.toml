@@ -1,0 +1,18 @@
+[project]
+name = "house2mesh-da3-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "torch>=2.8,<3", "torchvision", "numpy>=1.26,<2", "scipy",
+  "pillow", "opencv-python==4.11.0.86", "trimesh", "open3d==0.19.0",
+  "einops", "huggingface-hub", "safetensors", "omegaconf", "pyyaml", "addict",
+  "evo", "e3nn", "moviepy==1.0.3", "plyfile", "pillow-heif", "pycolmap",
+  "numba", "pypose", "faiss-cpu", "scikit-learn", "matplotlib",
+  "pandas", "prettytable", "tqdm", "requests", "typer",
+]
+
+[tool.uv]
+environments = [
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]

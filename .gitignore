@@ -1,0 +1,41 @@
+# Private inputs and generated data
+/photos/
+/output/
+/outputs/
+/runs/
+/models/
+/.work/
+/.cache/
+/.local/
+/.pixi/
+/.venv*/
+/vendor/
+/annotations/
+/photo-annotations/
+
+# Personal tooling and credentials
+/.codex/
+/.agents/
+/.aws/
+/.ssh/
+/.kaggle/
+/kaggle.json
+/.env
+/.env.*
+!/.env.example
+/credentials/
+/secrets/
+/hf_token
+/token
+
+# Python and OS files
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Local package builds
+/build/
+/dist/
+/*.egg-info/

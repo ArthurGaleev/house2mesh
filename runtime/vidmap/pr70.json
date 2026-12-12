@@ -1,0 +1,18 @@
+{
+  "url": "https://github.com/cvg/vidmap/pull/70",
+  "state_at_review": "open",
+  "base_revision": "b0687390105f8100fe2f853d00b772c7685e9107",
+  "head_repository": "https://github.com/Miguel-OYeah/vidmap",
+  "head_revision": "b0797cec2e0bdf90ec4d20c2fd0c41f00e4732db",
+  "patch_sha256": "e77de8d3593fd402e53d81d8f235898356e8d569a330bde42d2db7d1786d8460",
+  "head_git_blobs": {
+    "tests/test_ba_depth_masks.py": "343788f85b55674ca7d0e277ca6d1debc1689653",
+    "vidmap/mapper/options/refinement.py": "44ceea43cf3977123fcd82ec52548c5b23cd02e0",
+    "vidmap/mapper/stages/bundle_adjustment/adjuster.py": "b96bd296ae0fcf387a534b0b75f00054e85622b6"
+  },
+  "base_sha256": {
+    "vidmap/mapper/options/refinement.py": "2a07fa243b7eabbb3646d2f203c1cf7f24d04133a47f864a42c34ce16f929277",
+    "vidmap/mapper/stages/bundle_adjustment/adjuster.py": "52353ab4553deed22db6fbae157589ea0942f1ed843cace0916393fc087106ff"
+  },
+  "scope": "Complete upstream change: scaled cutoff and truncation residuals, gross outlier gate, positive-depth scale estimation and guarded retriangulation; defaults unchanged except new gross gate option 2.0."
+}

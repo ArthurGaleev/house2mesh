@@ -1,0 +1,24 @@
+[project]
+name = "house2mesh-vidmap-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "torch==2.15.0", "torchvision==0.29.2", "numpy==1.26.4",
+  "scipy==1.15.3", "pillow==11.3.0", "opencv-python==4.11.0.86",
+  "h5py==3.14.0", "pydantic==2.11.7", "hydra-core==1.3.2",
+  "omegaconf==2.3.0", "pyyaml==6.0.2", "tqdm==4.67.1", "natsort==8.4.0",
+  "evo==1.31.1", "matplotlib==3.10.3", "huggingface-hub==0.36.0",
+  "safetensors==0.5.3", "accelerate==1.8.1", "einops==0.8.1",
+  "addict==2.4.0", "requests==2.32.4", "trimesh", "kornia", "loguru",
+  "cmake==3.31.10", "ninja==1.13.0", "scikit-build-core==0.11.6",
+  "pybind11==3.1.0",
+  "flexglue @ git+https://github.com/cvg/FlexGlue.git@c6cbc7a933bb70ab58608e8835d99b6cc4adca1a",
+  "lightglue @ git+https://github.com/cvg/LightGlue.git@c2f8561576f0160b2cdaa3e4634b6b61d6cf6cb8",
+  "geocalib @ git+https://github.com/cvg/GeoCalib.git@982f625d822fbb2b50c65d123fd1362a5c01ec2c",
+]
+
+[tool.uv]
+environments = [
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]

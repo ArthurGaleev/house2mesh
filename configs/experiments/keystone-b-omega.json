@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "keystone-b-omega",
+  "description": "Saved VidMap seed -> native-coordinate five-round LoMa-B -> Omega",
+  "requires": [
+    "keystone",
+    "omega",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "keystone",
+      "launcher": "reconstruct-keystone",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--initializer",
+        "colmap",
+        "--init-run",
+        "{seed}",
+        "--out",
+        "{out}/keystone",
+        "--device",
+        "{device}",
+        "--matcher",
+        "loma-b",
+        "--refinement-rounds",
+        "5",
+        "--refinement-coordinates",
+        "native",
+        "--gluemap-join-filter",
+        "none",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04",
+        "--camera-only"
+      ]
+    },
+    {
+      "id": "mesh",
+      "launcher": "reconstruct-imloc",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--camera-run",
+        "{out}/keystone",
+        "--out",
+        "{out}/mesh",
+        "--device",
+        "{device}",
+        "--neighbours",
+        "12",
+        "--depth-max-side",
+        "504",
+        "--voxel",
+        "0.04"
+      ]
+    }
+  ],
+  "inputs": {
+    "seed": "Completed VidMap camera run from the same photos"
+  }
+}

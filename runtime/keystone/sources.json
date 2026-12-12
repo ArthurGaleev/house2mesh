@@ -1,0 +1,7 @@
+{
+  "keystone": {"url": "https://github.com/sithu31296/keystone.git", "revision": "e57cfecb32acab25e63c8bc7d32ba5a90647d6d3"},
+  "loma": {"url": "https://github.com/davnords/LoMa.git", "revision": "ecc947d44ddc9d50387e887bbedc743d65ffac00"},
+  "megaloc": {"url": "https://github.com/gmberton/MegaLoc.git", "revision": "5fe0dd697c4a70ba3e23607f6716ab3c606b16db"},
+  "megaloc_weights": {"repo": "gberton/MegaLoc", "revision": "7cb9f7970d366fdf059963d04d372e503e8e9df9", "filename": "model.safetensors", "sha256": "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8"},
+  "dense_da3": "../da3/sources.json"
+}

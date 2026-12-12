@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "vidmap-omega-w5-gp-only",
+  "description": "VidMap five-view with gp-only temporal smoothing",
+  "requires": [
+    "vidmap",
+    "omega",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "vidmap",
+      "launcher": "reconstruct-vidmap",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--out",
+        "{out}/vidmap",
+        "--device",
+        "{device}",
+        "--matcher",
+        "romaomega",
+        "--calibration",
+        "da3",
+        "--native-depth-window",
+        "5",
+        "--temporal-smoothing",
+        "gp-only",
+        "--depth-scale-filtering",
+        "unpatched",
+        "--depth-source",
+        "native",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "pi3": {
+    "repo_id": "yyfz233/Pi3",
+    "revision": "ae722e7039287d0c8fde9f11f197f804f44b510c",
+    "filename": "model.safetensors",
+    "destination": "pi3.safetensors",
+    "sha256": "33580e4702ac671558aedeab1148fd08118f7ce45bdbeb99f3e3cf340062875d",
+    "size": 3834909248
+  },
+  "pi3x": {
+    "repo_id": "yyfz233/Pi3X",
+    "revision": "bb1deea4d7423de5b30691739cb451a3f57dc1d5",
+    "filename": "model.safetensors",
+    "destination": "pi3x.safetensors",
+    "sha256": "69972d6e1c4492cb4d737a84fe940e357087d81c52f5c9b7c160b49c1f41669a",
+    "size": 5440325620
+  },
+  "vggt_omega": {
+    "url": "https://huggingface.co/facebook/VGGT-Omega/resolve/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt",
+    "destination": "vggt_omega_1b_512.pt",
+    "cache_path": "models/romaomega/vggt_omega_1b_512.pt",
+    "sha256": "c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934",
+    "size": 4576706117,
+    "official_repository": "facebook/VGGT-Omega",
+    "official_revision": "1041e80fc0e911235d3426b0a3d9a81075111a53",
+    "official_file_sha256": "c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934",
+    "variant": "Official original 1B-512 FP32 checkpoint; not benchmark-reproduction 416 model",
+    "license": "FAIR Noncommercial Research License"
+  },
+  "tracker": {
+    "repo_id": "facebook/VGGSfM",
+    "revision": "643a1eb2069dad9b4cff071960323542477272e3",
+    "filename": "vggsfm_v2_tracker.pt",
+    "destination": "vggsfm_v2_tracker.pt",
+    "sha256": "451f1d218be1ef661c81d6254cbc633a5190e7d6069fe51621cc29ba5d90a404",
+    "size": 195346695
+  },
+  "dg": {
+    "repo_id": "doppelgangers25/doppelgangers_plusplus",
+    "revision": "a274834beb3589b5b549d0a4ceed6d9e08fdfe05",
+    "filename": "checkpoint-dg+visym.pth",
+    "destination": "checkpoint-dg+visym.pth",
+    "sha256": "480b92bda771cabd7be6e8c756b986784118361e3f1ff1489d5bf49ac6382300",
+    "size": 2893622469
+  },
+  "salad": {
+    "url": "https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt",
+    "destination": "dino_salad.ckpt",
+    "sha256": "6b3f1720954293e83da6966c5cfcfc6713200d7fefadcca76fc51aeb80b3cada",
+    "size": 352040378
+  },
+  "aliked": {
+    "url": "https://github.com/Shiaoming/ALIKED/raw/main/models/aliked-n16.pth",
+    "destination": "aliked-n16.pth",
+    "size": 2738091,
+    "sha256": "5be8704840ed662d9d8c561bf7279c222092674e7eb05fd0feab94899e9d82f2",
+    "cache_path": ".cache/torch/hub/checkpoints/aliked-n16.pth"
+  }
+}

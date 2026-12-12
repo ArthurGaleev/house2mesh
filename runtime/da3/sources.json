@@ -1,0 +1,31 @@
+{
+  "da3": {
+    "url": "https://github.com/ByteDance-Seed/Depth-Anything-3.git",
+    "revision": "3d835ec1a5802d64a8b8b15f817a1ab54809bfe4",
+    "code_license": "Apache-2.0"
+  },
+  "salad": {
+    "url": "https://github.com/serizba/salad.git",
+    "revision": "6aede13a3f6c25750bf7fde10209c06cb73060bb",
+    "code_license": "GPL-3.0"
+  },
+  "dinov2": {
+    "url": "https://github.com/facebookresearch/dinov2.git",
+    "revision": "7764ea0f912e53c92e82eb78a2a1631e92725fc8",
+    "code_license": "Apache-2.0"
+  },
+  "da3_weights": {
+    "repository": "depth-anything/DA3NESTED-GIANT-LARGE-1.1",
+    "revision": "b2359bdf726fb44ef62acca04d629dcf158053e7",
+    "license": "CC-BY-NC-4.0",
+    "files_sha256": {
+      "config.json": "09adf89474017e717bc05aa86fd3a378708ba8914b036d61874eced328069468",
+      "model.safetensors": "8ebe871a022ed58d2fc8fdfb2ebdb31d57b60fe39611c849095851a7b7c6020c"
+    }
+  },
+  "salad_weights": {
+    "url": "https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt",
+    "license": "upstream SALAD GPL-3.0 release; no separate weight license declared",
+    "sha256": "6b3f1720954293e83da6966c5cfcfc6713200d7fefadcca76fc51aeb80b3cada"
+  }
+}

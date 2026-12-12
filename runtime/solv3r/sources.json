@@ -1,0 +1,7 @@
+{
+  "solv3r": {"url": "https://github.com/ubc-vision/solv3r.git", "revision": "c3851d30fa5c8574352d6b2e1144b5b25143640d"},
+  "weights": {"repo": "jgkwak/solv3r", "revision": "994c4de5008241dab7839c5d3c3b0c5a61918038", "filename": "solv3r.safetensors", "sha256": "3cf9f215e6fee4639547cea482081be8103f7be5fdea57f58c795f552a624cb4"},
+  "runtime_lock": "../keystone/uv.lock",
+  "code_license": "Apache-2.0",
+  "weight_license": "NVIDIA non-commercial research/evaluation license"
+}

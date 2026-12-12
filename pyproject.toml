@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "house2mesh"
+version = "0.2.0"
+description = "Reproducible local reconstruction experiments from ordered photos"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = []
+
+[project.scripts]
+house2mesh = "house2mesh.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["house2mesh"]
+
+[tool.setuptools.package-data]
+house2mesh = ["web/*.html", "web/*.js", "web/*.css", "web/*.json"]

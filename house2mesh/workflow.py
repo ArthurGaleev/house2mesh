@@ -1,0 +1,159 @@
+"""Run stages under one workflow lock and validate checkpoint identity on resume."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import subprocess
+import tempfile
+
+from .assets import ROOT, models_root
+from .recipes import RUNTIMES
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def file_hash(path):
+    result = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def write_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix="." + path.name,
+                                     delete=False, encoding="utf-8") as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    os.replace(temporary, path)
+
+
+def source_identity(root):
+    files = [*root.glob("house2mesh/*.py"), *root.glob("scripts/**/*.py"), *root.glob("scripts/**/*.sh"),
+             *root.glob("runtime/**/*.json"), *root.glob("runtime/**/*.toml"), *root.glob("runtime/**/*.lock"),
+             *root.glob("runtime/**/*.txt"), root / "pixi.lock", root / "h2m"]
+    return {str(p.relative_to(root)): file_hash(p) for p in sorted(set(files)) if p.is_file()}
+
+
+def stream_command(command, log, root):
+    process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, errors="replace", start_new_session=True)
+    try:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            log.write(line)
+            log.flush()
+        return process.wait()
+    except KeyboardInterrupt:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGINT)
+        # A stage may log while checkpointing. Drain the pipe instead of waiting
+        # with a full pipe, which can deadlock an otherwise clean interruption.
+        remaining, _ = process.communicate()
+        if remaining:
+            print(remaining, end="", flush=True)
+            log.write(remaining)
+            log.flush()
+        raise
+    finally:
+        process.stdout.close()
+
+
+def stage_command(step, out, resume):
+    command = list(step["command"])
+    if resume and (out / step["output"] / "run.json").is_file():
+        command.append("--resume")
+    return command
+
+
+def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT):
+    photos, out, root = Path(photos).resolve(), Path(out).resolve(), Path(root).resolve()
+    inputs = {key: Path(value).resolve() for key, value in inputs.items()}
+    if resume and any(step["launcher"] == "reconstruct" for step in plan):
+        raise ValueError("The classical runner has no resume mode; retain its result and use a new output for a rerun")
+    if not photos.is_dir() or any(not value.exists() for value in inputs.values()):
+        raise ValueError("Photos and declared input paths must exist")
+    if out == photos or photos.is_relative_to(out) or out.is_relative_to(photos):
+        raise ValueError("Output must not overlap the original photo directory")
+    for step in plan:
+        runtime = root / RUNTIMES[step["launcher"]]
+        if not runtime.is_file():
+            raise ValueError(f"Missing {runtime.relative_to(root)}. Run './h2m setup' or see configs/README.md for optional methods.")
+    if not resume and out.exists() and any(out.iterdir()):
+        raise ValueError("Output is not empty; use a new run or explicitly --resume")
+    if resume and not (out / "workflow.json").is_file():
+        raise ValueError("No workflow.json; resume legacy runs with their original launcher")
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / ".workflow.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another process owns this workflow") from None
+        identity = {"recipe": recipe, "plan": plan, "photos": str(photos),
+                    "inputs": {k: str(v) for k, v in inputs.items()}, "source": source_identity(root),
+                    "models_root": str(models_root())}
+        manifest = out / "workflow.json"
+        if resume:
+            record = json.loads(manifest.read_text())
+            if record.get("identity_sha256") != digest(identity):
+                raise ValueError("Recipe, paths, backend or source changed; do not mix a resumed experiment")
+        else:
+            # Recheck under ownership: two fresh invocations must not race.
+            if manifest.exists():
+                raise ValueError("Workflow already exists; use --resume")
+            record = {"schema_version": 1, "id": recipe["id"], "identity_sha256": digest(identity),
+                      "identity": identity, "started_utc": datetime.now(timezone.utc).isoformat(),
+                      "steps": [{**step, "status": "pending"} for step in plan]}
+        logs = out / "logs"
+        logs.mkdir(exist_ok=True)
+        record["status"] = "running"
+        write_json(manifest, record)
+        previous_term = signal.getsignal(signal.SIGTERM)
+        def interrupted(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, interrupted)
+        try:
+            with (logs / "live.log").open("a", encoding="utf-8") as log:
+                for index, step in enumerate(plan):
+                    command = stage_command(step, out, resume)
+                    row = record["steps"][index]
+                    row["status"] = "running"
+                    write_json(manifest, record)
+                    heading = "\nStarting " + step["id"] + ": " + shlex.join(command) + "\n"
+                    print(heading, end="", flush=True)
+                    log.write(heading)
+                    log.flush()
+                    code = stream_command(command, log, root)
+                    row.update(exit_code=code, status="completed" if code == 0 else "failed")
+                    write_json(manifest, record)
+                    if code:
+                        raise RuntimeError(f"Stage {step['id']} exited {code}; inspect {logs / 'live.log'}")
+            record["status"] = "completed"
+        except BaseException as exc:
+            record["status"] = "stopped" if isinstance(exc, KeyboardInterrupt) else "failed"
+            record["error"] = str(exc) or type(exc).__name__
+            for row in record["steps"]:
+                if row["status"] == "running":
+                    row["status"] = record["status"]
+            write_json(manifest, record)
+            raise
+        finally:
+            signal.signal(signal.SIGTERM, previous_term)
+        record.pop("error", None)
+        write_json(manifest, record)
+    return 0

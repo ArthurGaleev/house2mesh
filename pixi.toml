@@ -1,0 +1,16 @@
+[workspace]
+name = "house2mesh"
+version = "0.1.0"
+channels = ["conda-forge", "https://conda.anaconda.org/tobiasrobotics"]
+platforms = [{ platform = "osx-arm64", macos = "14.0" }, "linux-64"]
+
+[dependencies]
+python = "3.12.*"
+colmap = { version = "==4.2.1", build = "cpu_*", channel = "conda-forge" }
+pycolmap = { version = "==4.2.1", channel = "conda-forge" }
+openmvs = { version = "==2.4.0", channel = "https://conda.anaconda.org/tobiasrobotics" }
+numpy = "*"
+scipy = "*"
+pillow = "*"
+trimesh = "*"
+py-opencv = "*"

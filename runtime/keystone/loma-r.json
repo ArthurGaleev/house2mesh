@@ -1,0 +1,9 @@
+{
+  "filename": "loma_R.pth",
+  "url": "https://github.com/davnords/storage/releases/download/loma/loma_R.pth",
+  "release_asset_id": 395585942,
+  "size_bytes": 757905869,
+  "sha256": "ade1379fb52143da65c36730f24b69eaa49618bb277890c6d2a0fb1630d33d67",
+  "digest_source": "https://api.github.com/repos/davnords/storage/releases/tags/loma",
+  "loma_revision": "ecc947d44ddc9d50387e887bbedc743d65ffac00"
+}

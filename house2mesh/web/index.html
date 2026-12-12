@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>House2Mesh · Experiments</title>
+<link rel="stylesheet" href="/viewer.css">
+<script type="importmap">{"imports":{"three":"/assets/build/three.module.js","three/addons/":"/assets/examples/jsm/"}}</script>
+</head><body>
+<header id="viewer-header">
+  <div class="heading"><h1>House2Mesh <span>Experiments</span></h1><span id="state" class="badge">Loading</span></div>
+  <div class="selection">
+    <label><span class="selection-caption"><span id="experiment-label">Experiment</span><span id="mark-legend">★ Preferred · ◇ Comparison · △ Diagnostic</span></span><select id="experiment" aria-labelledby="experiment-label" aria-describedby="mark-legend"></select></label>
+    <label>Mesh / component<select id="component"></select></label>
+    <button id="refresh" title="Find new saved runs">Refresh experiments</button>
+  </div>
+  <div id="stats"></div><p id="result-note"></p><p id="orientation-note">Vertical: camera axes; gravity unknown.</p>
+  <div class="toolbar">
+    <div class="mode-switch" role="group" aria-label="View navigation"><button id="mode-orbit" aria-pressed="true">Orbit</button><button id="mode-first-person" aria-pressed="false" disabled title="Capture mouse to look; WASD or arrows to move, Q/E for height, Shift to move faster, Escape to release mouse and return">First person</button></div>
+    <div class="button-group"><button id="fit" title="Frame the whole mesh from above at 45°, using its saved upright frame">Fit</button><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="top">Top</button><button id="roll">Roll 90°</button></div>
+    <button id="set-up" title="First look straight at an upright side of the house, then save this vertical and front direction for Fit, orbiting and presets. Viewer only.">Set upright</button>
+      <button id="reset-up" title="Restore the exported upright frame, or camera axes when gravity is unknown">Reset axes</button>
+    <label><input id="colour" type="checkbox" checked> Photo colours</label>
+    <label title="Show the mesh's triangle edges instead of filled surfaces"><input id="wire" type="checkbox"> Wireframe</label>
+    <label><input id="cameras" type="checkbox"> Cameras</label>
+    <button id="save">Save PNG</button><a id="download" class="button" download>Download GLB</a>
+  </div>
+</header>
+<main id="viewport">
+  <button id="rings" class="viewport-button rings-button" aria-label="Show rotation rings" aria-pressed="false" title="Show rotation rings">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="14" cy="14" rx="11" ry="5"/><ellipse cx="14" cy="14" rx="11" ry="5" transform="rotate(60 14 14)"/><ellipse cx="14" cy="14" rx="11" ry="5" transform="rotate(120 14 14)"/></svg>
+  </button>
+  <span id="view-label" class="viewport-caption"></span>
+  <div class="viewport-actions">
+    <button id="toggle-tools" class="viewport-button" aria-label="Hide controls" aria-expanded="true" aria-controls="viewer-header viewer-footer" title="Hide controls · Esc restores them">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18m-12 6 3-3 3 3"/></svg>
+    </button>
+    <button id="fullscreen" class="viewport-button" aria-label="Enter fullscreen" aria-pressed="false" aria-keyshortcuts="Shift+F" title="Fullscreen · Shift+F">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>
+    </button>
+  </div>
+  <div id="message" role="status">Loading saved experiments…</div>
+</main>
+<footer id="viewer-footer"><span id="navigation-help">Drag to orbit · Shift/right-drag to pan · scroll to zoom · double-click a surface to set the pivot · F to fit · Shift+F fullscreen</span><span id="notice" role="status">Viewpoints are remembered separately for each mesh.</span></footer>
+<script type="module" src="/viewer.js"></script>
+</body></html>

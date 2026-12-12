@@ -1,0 +1,41 @@
+{
+  "weights": [
+    [
+      "checkpoints/flexglue.pth",
+      "https://github.com/cvg/FlexGlue/releases/download/v0.1/flexglue.pth",
+      "d7371f743b8cdc4adf723c2aa05b181587fe4bc177fced139697975dff790068"
+    ],
+    [
+      "checkpoints/romav2.0.1.pt",
+      "https://github.com/Parskatt/RoMaV2/releases/download/v2.0.1/romav2.0.1.pt",
+      "1557dec0d21b62366465f7ff4d5fdf228cc695d0582e196ad2b80e05230828b7"
+    ],
+    [
+      "checkpoints/aliked-n16.pth",
+      "https://github.com/Shiaoming/ALIKED/raw/main/models/aliked-n16.pth",
+      "5be8704840ed662d9d8c561bf7279c222092674e7eb05fd0feab94899e9d82f2"
+    ],
+    [
+      "geocalib/pinhole.tar",
+      "https://github.com/cvg/GeoCalib/releases/download/v1.0/geocalib-pinhole.tar",
+      "86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac"
+    ]
+  ],
+  "snapshots": [
+    [
+      "depth-anything/DA3NESTED-GIANT-LARGE-1.1",
+      "b2359bdf726fb44ef62acca04d629dcf158053e7",
+      {
+        "config.json": "09adf89474017e717bc05aa86fd3a378708ba8914b036d61874eced328069468",
+        "model.safetensors": "8ebe871a022ed58d2fc8fdfb2ebdb31d57b60fe39611c849095851a7b7c6020c"
+      }
+    ],
+    [
+      "gberton/MegaLoc",
+      "7cb9f7970d366fdf059963d04d372e503e8e9df9",
+      {
+        "model.safetensors": "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8"
+      }
+    ]
+  ]
+}

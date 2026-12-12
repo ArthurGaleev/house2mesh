@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "da3-streaming",
+  "description": "DA3-Streaming 30/15 chunk control",
+  "requires": [
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "reconstruction",
+      "launcher": "reconstruct-da3",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--out",
+        "{out}/reconstruction",
+        "--device",
+        "{device}",
+        "--chunk-size",
+        "30",
+        "--overlap",
+        "15"
+      ]
+    }
+  ]
+}

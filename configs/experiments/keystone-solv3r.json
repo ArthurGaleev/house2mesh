@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "keystone-solv3r",
+  "description": "Solv3R initialization -> LoMa-B / five-round Keystone -> DA3",
+  "requires": [
+    "solv3r",
+    "keystone",
+    "da3"
+  ],
+  "steps": [
+    {
+      "id": "keystone",
+      "launcher": "reconstruct-keystone",
+      "args": [
+        "--photos",
+        "{photos}",
+        "--initializer",
+        "solv3r",
+        "--out",
+        "{out}/keystone",
+        "--device",
+        "{device}",
+        "--matcher",
+        "loma-b",
+        "--refinement-rounds",
+        "5",
+        "--refinement-coordinates",
+        "native",
+        "--gluemap-join-filter",
+        "none",
+        "--depth-window",
+        "12",
+        "--voxel",
+        "0.04"
+      ]
+    }
+  ],
+  "notes": [
+    "Fresh native arbitrary units. Historical run used optional VidMap/export references; see its recorded configuration."
+  ]
+}
