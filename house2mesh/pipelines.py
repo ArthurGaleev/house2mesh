@@ -102,6 +102,7 @@ OPTIONS = {
     "omega": {
         "neighbours": Option(12, "RoMa-Ω depth neighbours (4–12)"),
         "depth_max_side": Option(504, "Longest side of the depth grid (at least 14)"),
+        "depth_workers": Option(4, "Maximum concurrent CPU depth views (1 for serial)"),
     },
     "fusion": {
         "voxel": Option(DEFAULT_VOXEL, "Final fusion voxel size in reconstruction units"),
@@ -167,14 +168,15 @@ def build_pipeline(name, overrides):
     voxel = settings.get("voxel")
     camera_run = "{cameras}"
     if "vidmap" in stages:
+        export = (("--depth-source", settings["depth_source"],
+                   "--depth-window", settings.get("conditioned_window", 12), "--voxel", voxel)
+                  if name == "vidmap" else ("--camera-only",))
         add("vidmap", "reconstruct-vidmap", *photos, *output("vidmap"),
             "--matcher", settings["matcher"], "--calibration", settings["calibration"],
             "--native-depth-window", settings["depth_window"],
             "--temporal-smoothing", settings["temporal_smoothing"],
             "--depth-scale-filtering", "unpatched" if settings["depth_scale_filtering"] == "native" else "pr70",
-            "--depth-source", settings.get("depth_source", "native"),
-            "--depth-window", settings.get("conditioned_window", 12),
-            "--voxel", voxel if name == "vidmap" else DEFAULT_VOXEL)
+            *export)
         camera_run = "{out}/vidmap"
     if "gluemap" in stages:
         reference = ("--meshing-reference", "{reference}") if "reference" in pipeline.inputs else ()
@@ -208,7 +210,8 @@ def build_pipeline(name, overrides):
     if "omega" in stages:
         cache = ("--reuse-matches-from", "{dense_cache}") if "dense_cache" in pipeline.inputs else ()
         add("mesh", "reconstruct-imloc", *photos, "--camera-run", camera_run, *output("mesh"), *cache,
-            "--neighbours", settings["neighbours"], "--depth-max-side", settings["depth_max_side"], "--voxel", voxel)
+            "--neighbours", settings["neighbours"], "--depth-max-side", settings["depth_max_side"],
+            "--depth-workers", settings["depth_workers"], "--voxel", voxel)
     if "da3" in stages:
         add("reconstruction", "reconstruct-da3", *photos, *output("reconstruction"),
             "--chunk-size", settings["chunk_size"], "--overlap", settings["overlap"])

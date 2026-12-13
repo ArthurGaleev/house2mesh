@@ -11,8 +11,10 @@ import shlex
 import signal
 import subprocess
 import tempfile
+import time
 
 from .assets import ROOT, models_root
+from .progress import LiveProgress, duration, summary
 from .recipes import RUNTIMES
 
 
@@ -81,14 +83,22 @@ def stage_artifacts(out, step):
     return [str((directory / name).relative_to(out)) for name in names if (directory / name).is_file()]
 
 
-def stream_command(command, log, root):
+def echo(text):
+    print(text, end="", flush=True)
+
+
+def emit(log, text, display=echo):
+    log.write(text)
+    log.flush()
+    display(text)
+
+
+def stream_command(command, log, root, *, display=echo):
     process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, errors="replace", start_new_session=True)
     try:
         for line in process.stdout:
-            print(line, end="", flush=True)
-            log.write(line)
-            log.flush()
+            emit(log, line, display)
         return process.wait()
     except KeyboardInterrupt:
         if process.poll() is None:
@@ -97,9 +107,7 @@ def stream_command(command, log, root):
         # with a full pipe, which can deadlock an otherwise clean interruption.
         remaining, _ = process.communicate()
         if remaining:
-            print(remaining, end="", flush=True)
-            log.write(remaining)
-            log.flush()
+            emit(log, remaining, display)
         raise
     finally:
         process.stdout.close()
@@ -110,6 +118,33 @@ def stage_command(step, out, resume):
     if resume and (out / step["output"] / "run.json").is_file():
         command.append("--resume")
     return command
+
+
+def run_stage(root, out, record, index, command, log):
+    rows = record["steps"]
+    row = rows[index]
+    row.pop("exit_code", None)
+    row.pop("finished_utc", None)
+    active_since = datetime.now(timezone.utc).isoformat()
+    row.setdefault("started_utc", active_since)
+    row.update(status="running", active_since_utc=active_since)
+    started = time.monotonic()
+    try:
+        write_json(out / "workflow.json", record)
+        emit(log, f"\n[{index + 1}/{len(rows)}] Starting {row['id']}  |  elapsed {duration(record['elapsed_seconds'])}\n"
+                  f"{shlex.join(command)}\n")
+        with LiveProgress(out, record, index, started) as progress:
+            code = stream_command(command, log, root, display=progress.echo)
+        row.update(exit_code=code, artifacts=stage_artifacts(out, row))
+        if code:
+            raise RuntimeError(f"Stage {row['id']} exited {code}. See {out / 'logs/live.log'}")
+        row["status"] = "completed"
+    finally:
+        # A resume rechecks earlier stages. Retain their measured time, excluding downtime.
+        row["elapsed_seconds"] = round(row.get("elapsed_seconds", 0) + (time.monotonic() - started), 3)
+        row["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        row.pop("active_since_utc")
+    emit(log, f"\n[{index + 1}/{len(rows)}] Finished {row['id']} in {duration(row['elapsed_seconds'])}\n")
 
 
 def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT, *, settings=None):
@@ -156,40 +191,37 @@ def execute(recipe, plan, photos, out, inputs, resume=False, root=ROOT, *, setti
             write_json(config_path, config)
         logs = out / "logs"
         logs.mkdir(exist_ok=True)
+        prior_seconds = record.setdefault("elapsed_seconds", 0)
+        started = time.monotonic()
+        record.pop("finished_utc", None)
+        record.pop("error", None)
         record["status"] = "running"
-        write_json(manifest, record)
-        previous_term = signal.getsignal(signal.SIGTERM)
+
+        def elapsed():
+            return round(prior_seconds + (time.monotonic() - started), 3)
+
         def interrupted(signum, frame):
             raise KeyboardInterrupt
-        signal.signal(signal.SIGTERM, interrupted)
-        try:
-            with (logs / "live.log").open("a", encoding="utf-8") as log:
+
+        with (logs / "live.log").open("a", encoding="utf-8") as log:
+            previous_term = signal.signal(signal.SIGTERM, interrupted)
+            try:
                 for index, step in enumerate(plan):
                     command = stage_command(step, out, resume)
-                    row = record["steps"][index]
-                    row["status"] = "running"
+                    run_stage(root, out, record, index, command, log)
+                    record["elapsed_seconds"] = elapsed()
                     write_json(manifest, record)
-                    heading = "\nStarting " + step["id"] + ": " + shlex.join(command) + "\n"
-                    print(heading, end="", flush=True)
-                    log.write(heading)
-                    log.flush()
-                    code = stream_command(command, log, root)
-                    row.update(exit_code=code, status="completed" if code == 0 else "failed",
-                               artifacts=stage_artifacts(out, step))
-                    write_json(manifest, record)
-                    if code:
-                        raise RuntimeError(f"Stage {step['id']} exited {code}; inspect {logs / 'live.log'}")
-            record["status"] = "completed"
-        except BaseException as exc:
-            record["status"] = "stopped" if isinstance(exc, KeyboardInterrupt) else "failed"
-            record["error"] = str(exc) or type(exc).__name__
-            for row in record["steps"]:
-                if row["status"] == "running":
-                    row["status"] = record["status"]
-            write_json(manifest, record)
-            raise
-        finally:
-            signal.signal(signal.SIGTERM, previous_term)
-        record.pop("error", None)
-        write_json(manifest, record)
+                record["status"] = "completed"
+            except BaseException as exc:
+                record["status"] = "stopped" if isinstance(exc, KeyboardInterrupt) else "failed"
+                record["error"] = str(exc) or type(exc).__name__
+                for row in record["steps"]:
+                    if row["status"] == "running":
+                        row["status"] = record["status"]
+                raise
+            finally:
+                signal.signal(signal.SIGTERM, previous_term)
+                record.update(finished_utc=datetime.now(timezone.utc).isoformat(), elapsed_seconds=elapsed())
+                write_json(manifest, record)
+                emit(log, summary(record))
     return 0

@@ -86,6 +86,8 @@ def prepare(args, out):
 
 
 def method_name(depth_source):
+    if depth_source == "camera_only":
+        return "VidMap + camera-only export"
     return "VidMap + " + ("native depth priors" if depth_source == "native" else "pose-conditioned DA3") + " + consistent TSDF"
 
 
@@ -145,7 +147,9 @@ def prepare_reuse(args, out):
 
 
 def run(args):
+    preparing = time.monotonic()
     out = args.out.resolve()
+    camera_only = args.depth_source == "camera_only"
     from .vidmap_patch import activate
     patch_identity = activate(args.depth_scale_filtering)
     omega_identity = None
@@ -192,6 +196,8 @@ def run(args):
              *(p for p in (ROOT / "scripts").rglob("*vidmap*") if p.suffix in (".py", ".sh")), ROOT / "runtime/vidmap/uv.lock",
              ROOT / "runtime/vidmap/sources.json", ROOT / "runtime/da3/uv.lock",
              ROOT / "runtime/da3/sources.json", ROOT / "scripts/patch_da3.py", ROOT / "pixi.lock"]
+    if camera_only:
+        files += [ROOT / "house2mesh/camera_export.py", ROOT / "house2mesh/imloc_geometry.py"]
     if omega_identity is not None:
         files += [ROOT / "house2mesh/vidmap_omega.py", ROOT / "runtime/vidmap/omega.json"]
     source_hashes = {str(p.relative_to(ROOT)): sha256(p) for p in files if p.is_file()}
@@ -201,6 +207,11 @@ def run(args):
         if not args.resume:
             build = prepare_reuse if args.reuse_frontend or args.reuse_matches else prepare
             report = build(args, work)
+            report["stage_seconds"]["prepare"] = round(time.monotonic() - preparing, 3)
+            if camera_only:
+                report["camera_export_only"] = True
+                report["cpu_stages"] = ["COLMAP/PoseLib geometric verification", "complete Ceres global mapping",
+                                        "camera export and validation"]
         report["vidmap_patch"] = patch_identity
         if omega_identity is not None:
             report["omega_identity"] = omega_identity
@@ -229,13 +240,17 @@ def run(args):
                      f"frontend.matcher.name={args.matcher}", "frontend.matcher.compile=false", "frontend.depth.backend.compile=false",
                      f"frontend.depth.backend.window_size={args.native_depth_window}",
                      *mapping_overrides(args.temporal_smoothing)]),
-        ("cameras", [sys.executable, str(ROOT / "scripts/stages/export_vidmap_cameras.py"), "--run", str(out)]),
-        ("depth", ([sys.executable, str(ROOT / "scripts/stages/depth_native_vidmap.py"), "--run", str(out), "--device", args.device]
-                   if args.depth_source == "native" else
-                   [str(ROOT / "scripts/stages/depth_vidmap.sh"), "--run", str(out), "--device", args.device, "--window", str(args.depth_window)])),
-        ("fusion", [str(ROOT / "scripts/stages/fuse_vidmap.sh"), "--run", str(out), "--voxel", str(args.voxel)]),
-        ("checks", ["sh", "scripts/checks/check_keystone_mesh.sh", "--run", str(out)]),
+        ("cameras", [sys.executable, str(ROOT / "scripts/stages/export_vidmap_cameras.py"), "--run", str(out),
+                     *(["--camera-only"] if camera_only else [])]),
     ]
+    if not camera_only:
+        commands += [
+            ("depth", ([sys.executable, str(ROOT / "scripts/stages/depth_native_vidmap.py"), "--run", str(out), "--device", args.device]
+                       if args.depth_source == "native" else
+                       [str(ROOT / "scripts/stages/depth_vidmap.sh"), "--run", str(out), "--device", args.device, "--window", str(args.depth_window)])),
+            ("fusion", [str(ROOT / "scripts/stages/fuse_vidmap.sh"), "--run", str(out), "--voxel", str(args.voxel)]),
+            ("checks", ["sh", "scripts/checks/check_keystone_mesh.sh", "--run", str(out)]),
+        ]
     if reused_matching or (reused_frontend and args.reuse_depth):
         commands[0] = ("frontend", [sys.executable, str(ROOT / "scripts/stages/rebuild_vidmap_priors.py"),
                                     "--run", str(out), "--device", args.device])
@@ -265,9 +280,13 @@ def run(args):
         report["elapsed_seconds"] = sum(report["stage_seconds"].values())
         report.pop("error", None)
         write_json(out / "run.json", report)
-    verify_mesh(out, report)
+    if camera_only:
+        from .camera_export import check_camera_export
+        check_camera_export(out, report)
+    else:
+        verify_mesh(out, report)
     finished = datetime.now(timezone.utc)
-    report.update(status="completed", stage="completed", finished_utc=finished.isoformat(),
+    report.update(status="cameras_exported" if camera_only else "completed", stage="completed", finished_utc=finished.isoformat(),
                   total_reconstruction_seconds=round((finished - datetime.fromisoformat(report["started_utc"])).total_seconds(), 3),
                   runtime_note="Wall time from preparation, including integration/retry gaps; stage times exclude reused cache computation. Frontend evidence reuse, when present, is listed in reused_stages.")
     write_json(out / "run.json", report)
@@ -289,7 +308,10 @@ def main():
     cli.add_argument("--depth-window", type=int, default=12)
     cli.add_argument("--native-depth-window", type=int, default=1,
                      help="Odd number of selected views jointly processed for native DA3 priors")
-    cli.add_argument("--depth-source", choices=["conditioned", "native"], default="conditioned")
+    output = cli.add_mutually_exclusive_group()
+    output.add_argument("--depth-source", choices=["conditioned", "native"], default="conditioned")
+    output.add_argument("--camera-only", action="store_const", dest="depth_source", const="camera_only",
+                        help="Keep native depth priors for mapping and export checked cameras without meshing")
     reuse = cli.add_mutually_exclusive_group()
     reuse.add_argument("--reuse-frontend", type=Path, help="Reuse certified frontend evidence; rerun the complete native optimizer")
     reuse.add_argument("--reuse-matches", type=Path,

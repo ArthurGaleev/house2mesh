@@ -28,8 +28,9 @@ cd house2mesh
 
 Put overlapping photos with a common aspect ratio in `photos/`, named in capture
 order (`0001.jpg`, `0002.jpg`, …), or pass another directory. Originals stay unchanged.
-Use `--device mps` on Apple Silicon, where the full pipeline has run with MPS
-inference and CPU geometry. CUDA testing so far covers sparse matching.
+Use `--device mps` on Apple Silicon. The default pipeline has completed the
+same 926-photo walkthrough on Linux with CUDA and on Apple Silicon with MPS.
+Both runs used the CPU for geometry and mesh fusion.
 
 Open **`output/house/mesh/primary.glb`** or run `./viewer --ensure` and visit
 [localhost:50777](http://127.0.0.1:50777/).
@@ -41,6 +42,7 @@ Open **`output/house/mesh/primary.glb`** or run `./viewer --ensure` and visit
 ./h2m run --photos photos --device cuda --pipeline vidmap --depth-window 7
 ```
 
-Use `--dry-run` to preview commands. Each run saves a reusable `config.json`.
-Use `--out` for a new comparison or `--resume` to continue the same run.
+Use `--dry-run` to preview commands. The terminal shows the current stage and
+elapsed time. Each run saves a timing summary in `logs/live.log` and a reusable
+`config.json`. Use `--out` for a new comparison or `--resume` to continue the same run.
 [Pipeline options](configs/) · [MIT license](LICENSE) · [Model terms](THIRD_PARTY.md)

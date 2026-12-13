@@ -15,6 +15,61 @@ from house2mesh.vidmap_reuse import (OBSERVATION_TABLES, observation_hashes,
 
 
 class MatchReuseTests(unittest.TestCase):
+    def test_camera_only_keeps_priors_skips_meshing_and_verifies_the_seed_on_resume(self):
+        from house2mesh import vidmap
+        from house2mesh.inputs import write_json
+        from scripts.stages.export_vidmap_cameras import seal_vidmap_cameras
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            photos, out = root / "photos", root / "seed"
+            photos.mkdir()
+            for i in range(3):
+                Image.new("RGB", (28, 28), (i, 1, 0)).save(photos / f"{i}.png")
+            pins = json.loads((vidmap.ROOT / "runtime/vidmap/sources.json").read_text())
+            command = ["vidmap", "--photos", str(photos), "--out", str(out), "--device", "cpu",
+                       "--native-depth-window", "5", "--camera-only"]
+
+            def revision(cmd, **kwargs):
+                return pins[Path(cmd[2]).name]["revision"] if cmd[1] == "-C" else "test"
+
+            def stage(cmd, **kwargs):
+                if "--camera-only" not in cmd:
+                    return
+                rows = json.loads((out / "frame_map.json").read_text())
+                for row in rows:
+                    row.update(name=row["image"].removeprefix("inputs/"), width=28, height=28,
+                               intrinsics_colmap=[[30, 0, 14], [0, 30, 14], [0, 0, 1]], neighbours=[],
+                               world_to_camera=[[1, 0, 0, row["index"]], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+                write_json(out / "optimized_cameras.json", {"cameras": rows})
+                write_json(out / "sparse_depth_samples.json", {r["name"]: [[1, 2, 3]] for r in rows})
+                write_json(out / "coverage.json", {"optimized_cameras": len(rows)})
+                (out / "vidmap/rec").mkdir(parents=True)
+                for name in ("cameras", "images", "points3D"):
+                    (out / f"vidmap/rec/{name}.bin").write_bytes(b"native model")
+                seal_vidmap_cameras(out)
+
+            with patch("house2mesh.vidmap_patch.activate", return_value={}), patch("sys.argv", command), \
+                    patch.object(vidmap, "subprocess") as process:
+                process.check_output.side_effect = revision
+                process.run.side_effect = stage
+                vidmap.main()
+                saved = json.loads((out / "run.json").read_text())
+                self.assertEqual(saved["status"], "cameras_exported")
+                self.assertEqual(saved["completed_stages"], ["frontend", "mapping", "cameras"])
+                self.assertEqual(set(saved["stage_seconds"]), {"prepare", "frontend", "mapping", "cameras"})
+                frontend = saved["stage_commands"]["frontend"]
+                self.assertIn("depth.backend.window_size=5", frontend)
+                self.assertNotIn("--cache-depth-maps", frontend)
+                self.assertFalse((out / "primary.glb").exists())
+                self.assertFalse((out / "depth").exists())
+                command.append("--resume")
+                vidmap.main()
+                (out / "vidmap/rec/images.bin").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "Camera-only export changed"):
+                    vidmap.main()
+                self.assertEqual(process.run.call_count, 3)
+
     def test_preparation_failure_is_retryable_before_first_checkpoint(self):
         from house2mesh import vidmap
         with tempfile.TemporaryDirectory() as directory:

@@ -18,54 +18,63 @@ def normalized_to_pixels(xy, height, width):
     return (np.asarray(xy, dtype=np.float64) + 1.) * [width / 2., height / 2.] - .5
 
 
+def _dot3(a, b):
+    """Keep the original three-term reduction order without a 3D temporary."""
+    return a[..., 0] * b[..., 0] + a[..., 1] * b[..., 1] + a[..., 2] * b[..., 2]
+
+
 def _angular(depth, a, t, bearing, derivative=False):
     q = depth[:, None, None] * a + t
-    dot = np.sum(q * bearing, axis=-1)
+    dot = _dot3(q, bearing)
     cross = np.cross(q, bearing)
-    sine = np.linalg.norm(cross, axis=-1)
+    sine = np.sqrt(_dot3(cross, cross))
     angle = np.arctan2(sine, dot)
     if not derivative:
         return angle, q[..., 2] > 0
     cross_derivative = np.cross(a, bearing)
-    ds = np.sum(cross * cross_derivative, axis=-1) / np.maximum(sine, 1e-30)
-    dc = np.sum(a * bearing, axis=-1)
-    jac = (dot * ds - sine * dc) / np.maximum(np.sum(q * q, axis=-1), 1e-30)
-    ds2 = (np.sum(cross_derivative**2, axis=-1) - ds**2) / np.maximum(sine, 1e-30)
-    norm2 = np.maximum(np.sum(q * q, axis=-1), 1e-30)
-    second = dot * ds2 / norm2 - jac * (2 * np.sum(q * a, axis=-1)) / norm2
+    ds = _dot3(cross, cross_derivative) / np.maximum(sine, 1e-30)
+    dc = _dot3(a, bearing)
+    norm2 = np.maximum(_dot3(q, q), 1e-30)
+    jac = (dot * ds - sine * dc) / norm2
+    ds2 = (_dot3(cross_derivative, cross_derivative) - ds**2) / np.maximum(sine, 1e-30)
+    second = dot * ds2 / norm2 - jac * (2 * _dot3(q, a)) / norm2
     return angle, jac, second
 
 
 def _refine(depth, a, t, bearing, weights, iterations=20):
     """Positive-depth Newton/Gauss–Newton with backtracking on angular SSE."""
     depth = depth.copy()
+    active = np.arange(len(depth))
     for _ in range(iterations):
-        angle, jac, second = _angular(depth, a, t, bearing, derivative=True)
+        current = depth[active]
+        angle, jac, second = _angular(current, a, t, bearing, derivative=True)
         cost = np.sum(weights * angle**2, axis=1)
         gauss_newton = np.sum(weights * jac**2, axis=1)
         hessian = np.sum(weights * (jac**2 + angle * second), axis=1)
         hessian = np.where(hessian > .01 * gauss_newton, hessian, gauss_newton)
         gradient = np.sum(weights * angle * jac, axis=1)
         step = -gradient / np.maximum(hessian, 1e-30)
-        step = np.clip(step, -.8 * depth, 4. * depth)
-        pending = (np.abs(step) > 1e-8 * depth) & (hessian > 0)
-        if not pending.any():
-            break
-        accepted = np.zeros(len(depth), bool)
+        step = np.clip(step, -.8 * current, 4. * current)
+        pending = np.flatnonzero((np.abs(step) > 1e-8 * current) & (hessian > 0))
+        accepted = np.zeros(len(active), bool)
         for _ in range(10):
-            candidate = depth + step
-            new_angle, positive = _angular(candidate, a, t, bearing)
-            new_cost = np.sum(weights * new_angle**2, axis=1)
-            good = pending & (new_cost <= cost) & np.all(positive | (weights == 0), axis=1)
-            depth[good] = candidate[good]
-            accepted |= good
-            pending &= ~good
-            step[~pending] = 0
-            if not pending.any():
+            if not len(pending):
                 break
+            candidate = current[pending] + step[pending]
+            new_angle, positive = _angular(candidate, a[pending], t[pending], bearing[pending])
+            w = weights[pending]
+            new_cost = np.sum(w * new_angle**2, axis=1)
+            good = (new_cost <= cost[pending]) & np.all(positive | (w == 0), axis=1)
+            depth[active[pending[good]]] = candidate[good]
+            accepted[pending[good]] = True
+            pending = pending[~good]
             step[pending] *= .5
         if not accepted.any():
             break
+        # Pixels are independent. A converged pixel or a failed line search
+        # would repeat exactly the same calculation at its unchanged depth.
+        if not accepted.all():
+            active, a, t, bearing, weights = (x[accepted] for x in (active, a, t, bearing, weights))
     return depth
 
 
@@ -117,11 +126,10 @@ def triangulate_pixels(pixels, intrinsics, world_to_camera, source_intrinsics,
         xy = np.nan_to_num(xy)
         bearing = np.einsum("sij,nsj->nsi", inverse_k,
                             np.concatenate([xy, np.ones((*xy.shape[:2], 1))], axis=-1))
-        bearing /= np.maximum(np.linalg.norm(bearing, axis=-1, keepdims=True), 1e-30)
+        bearing /= np.maximum(np.sqrt(_dot3(bearing, bearing)), 1e-30)[..., None]
         weights = np.where(valid, confidence[start:stop], 0.).astype(np.float64)
-        aa, at = np.sum(a * a, axis=-1), np.sum(a * t, axis=-1)
-        tt = np.sum(t * t, axis=-1)
-        ab, tb = np.sum(a * bearing, axis=-1), np.sum(t * bearing, axis=-1)
+        aa, at, tt = _dot3(a, a), _dot3(a, t), _dot3(t, t)
+        ab, tb = _dot3(a, bearing), _dot3(t, bearing)
         # Stationary point of angle(d*a+t, b), exact for the one-DOF hypothesis.
         denominator = ab * at - tb * aa
         stable = np.abs(denominator) > 1e-10 * np.sqrt(tt * aa**3)
@@ -134,7 +142,7 @@ def triangulate_pixels(pixels, intrinsics, world_to_camera, source_intrinsics,
         # Cosine determines support; angular SSE only breaks equal-support ties.
         for j in range(views):
             q = hypotheses[:, j, None, None] * a + t
-            cosine = np.sum(q * bearing, axis=-1) / np.maximum(np.linalg.norm(q, axis=-1), 1e-30)
+            cosine = _dot3(q, bearing) / np.maximum(np.sqrt(_dot3(q, q)), 1e-30)
             good = valid & (q[..., 2] > 0) & (cosine >= np.cos(threshold))
             count = good.sum(axis=1)
             angle = np.arccos(np.clip(cosine, -1., 1.))

@@ -19,6 +19,33 @@ from house2mesh import cli, legacy, pipelines, recipes, workflow
 
 
 class SetupTests(unittest.TestCase):
+    def test_vidmap_linux_libraries_are_scoped_to_its_runtime(self):
+        root = cli.ROOT
+        libs = f"{root}/.local/vidmap/lib:{root}/.pixi/envs/default/lib"
+        script = r"""
+            uname() { echo "$PLATFORM"; }
+            . ./scripts/env_vidmap.sh
+            . ./scripts/env_imloc.sh
+            sh -eu -c '
+                printf "%s\n" "${LD_LIBRARY_PATH-unset}"
+                . ./scripts/env_da3.sh
+                printf "%s\n" "${LD_LIBRARY_PATH-unset}"
+            '
+        """
+        cuda = "/cuda/lib64:/user libs"
+        for platform, original, expected in (
+            ("Linux", None, libs),
+            ("Linux", cuda, f"{libs}:{cuda}"),
+            ("Darwin", None, "unset"),
+            ("Darwin", cuda, cuda),
+        ):
+            with self.subTest(platform=platform, original=original):
+                env = {"PATH": os.defpath, "PLATFORM": platform}
+                if original:
+                    env["LD_LIBRARY_PATH"] = original
+                result = subprocess.check_output(["sh", "-eu", "-c", script], cwd=root, env=env, text=True)
+                self.assertEqual(result.splitlines(), [expected, original or "unset"])
+
     def test_default_and_preloaded_setup_select_the_same_runtimes(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(cli.subprocess, "run") as run:
             run.return_value.returncode = 0
@@ -58,7 +85,7 @@ class RecipeTests(unittest.TestCase):
     def plan(self, recipe=None, device="cpu"):
         return recipes.render(recipe or self.recipe, self.photos, self.out, device, {}, self.root)
 
-    def stage(self, command, log, root):
+    def stage(self, command, log, root, *, display=None):
         output = Path(command[command.index("--out") + 1])
         output.mkdir(parents=True, exist_ok=True)
         record = output / "run.json"
@@ -110,9 +137,18 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in default["steps"]], ["vidmap", "keystone", "mesh"])
         options = [s["args"] for s in default["steps"]]
         self.assertIn("unpatched", options[0])
+        self.assertIn("--camera-only", options[0])
+        self.assertNotIn("--depth-source", options[0])
+        direct, _ = pipelines.build_pipeline("vidmap-omega", {})
+        self.assertEqual(direct["steps"][0], default["steps"][0])
         self.assertIn("loma-b", options[1])
         self.assertIn("conditioned", options[1])
         self.assertIn("--camera-only", options[1])
+        self.assertEqual(options[2][options[2].index("--depth-workers") + 1], "4")
+        serial, _ = pipelines.build_pipeline(pipelines.DEFAULT, {"depth_workers": 1})
+        self.assertEqual(serial["steps"][:2], default["steps"][:2])
+        args = serial["steps"][2]["args"]
+        self.assertEqual(args[args.index("--depth-workers") + 1], "1")
         for alias in ("preferred-house", "configs/preferred-house.json", "configs/experiments/preferred-house.json"):
             with self.subTest(alias=alias):
                 old, config = cli.resolve_config(None, alias, {})
@@ -129,6 +165,7 @@ class RecipeTests(unittest.TestCase):
         self.assertIn("output/vidmap/vidmap", command)
         self.assertIn("--native-depth-window 7", command)
         self.assertIn("--depth-window 12", command)
+        self.assertNotIn("--camera-only", command)
         self.assertIn("--depth-scale-filtering pr70", command)
 
     def test_optional_depth_filter_only_changes_the_vidmap_masks(self):
@@ -153,7 +190,8 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(path.read_text(), original)
         recipe, _ = cli.resolve_config(None, str(path), {"voxel": 0.07})
         steps = [row["args"] for row in recipe["steps"]]
-        self.assertEqual([args[args.index("--voxel") + 1] for args in steps], ["0.04", "0.04", "0.07"])
+        self.assertNotIn("--voxel", steps[0])
+        self.assertEqual([args[args.index("--voxel") + 1] for args in steps[1:]], ["0.04", "0.07"])
         self.assertFalse(self.out.exists())
 
     def test_invalid_and_irrelevant_settings_fail_before_any_work(self):
@@ -163,6 +201,7 @@ class RecipeTests(unittest.TestCase):
                  ("vidmap", {"refinement_rounds": 2}), ("vidmap", {"depth_widow": 5}),
                  ("keystone", {"gluemap_join_filter": "dg"}), ("gluemap", {"model": "invalid"}),
                  ("gluemap", {"depth_max_side": 13}), ("omega", {"neighbours": 13}),
+                 ("omega", {"depth_workers": 0}), ("vidmap", {"depth_workers": 4}),
                  ("da3", {"overlap": 30}), ("classical", {"voxel": 0.04}),
                  ("vidmap-keystone-omega", {"refinement_rounds": 0})]
         for name, params in cases:
@@ -236,7 +275,7 @@ class RecipeTests(unittest.TestCase):
         recipe, settings = pipelines.build_pipeline("vidmap", {"depth_window": 3, "voxel": 0.08})
         plan = self.plan(recipe, "cuda")
         config = self.out / "config.json"
-        def emulate(command, log, root):
+        def emulate(command, log, root, *, display=None):
             self.assertEqual(json.loads(config.read_text()), settings)
             status = self.stage(command, log, root)
             (self.out / "vidmap/primary.glb").write_bytes(b"fixture")
@@ -306,7 +345,7 @@ class RecipeTests(unittest.TestCase):
 
     def test_failure_and_manual_resume_preserve_native_checkpoint(self):
         calls = []
-        def fail_second(command, log, root):
+        def fail_second(command, log, root, *, display=None):
             calls.append(command)
             return 9 if command[command.index("--out") + 1].endswith("/second") else self.stage(command, log, root)
         with patch.object(workflow, "stream_command", side_effect=fail_second), contextlib.redirect_stdout(io.StringIO()):
@@ -353,6 +392,10 @@ class RecipeTests(unittest.TestCase):
         record = json.loads((self.out / "workflow.json").read_text())
         self.assertEqual(record["status"], "stopped")
         self.assertEqual([step["status"] for step in record["steps"]], ["stopped", "pending"])
+        self.assertIn("finished_utc", record)
+        self.assertIn("elapsed_seconds", record["steps"][0])
+        self.assertNotIn("elapsed_seconds", record["steps"][1])
+        self.assertIn("(stopped)", (self.out / "logs/live.log").read_text())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,14 @@
 #!/bin/sh
+# Each runtime sources this file. Remove VidMap's prefix before entering another
+# runtime (e.g. DA3 for fusion) or sourcing the VidMap environment again.
+if [ -n "${HOUSE2MESH_VIDMAP_LIBS:-}" ]; then
+    case "${LD_LIBRARY_PATH:-}" in
+        "$HOUSE2MESH_VIDMAP_LIBS") unset LD_LIBRARY_PATH ;;
+        "$HOUSE2MESH_VIDMAP_LIBS":*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH#"$HOUSE2MESH_VIDMAP_LIBS":}" ;;
+    esac
+    unset HOUSE2MESH_VIDMAP_LIBS
+fi
+
 # Called after HOUSE2MESH_ROOT is set. External model storage is explicit.
 if [ -n "${HOUSE2MESH_MODELS_DIR:-}" ]; then
     case "$HOUSE2MESH_MODELS_DIR" in

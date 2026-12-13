@@ -20,3 +20,10 @@ export OPENBLAS_NUM_THREADS="${HOUSE2MESH_THREADS:-6}"
 export PATH="$HOUSE2MESH_ROOT/.venv-vidmap/bin:$PATH"
 
 . "$HOUSE2MESH_ROOT/scripts/env_models.sh"
+
+# Linux builds of pycolmap can omit Pixi's FAISS, Ceres and other shared libraries
+# from the installed module's search path. Keep the caller's CUDA paths intact.
+if [ "$(uname -s)" = Linux ]; then
+    export HOUSE2MESH_VIDMAP_LIBS="$HOUSE2MESH_ROOT/.local/vidmap/lib:$HOUSE2MESH_ROOT/.pixi/envs/default/lib"
+    export LD_LIBRARY_PATH="$HOUSE2MESH_VIDMAP_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi

@@ -58,8 +58,17 @@ def prepare(args, out):
     if gluemap:
         from .keystone_import import check_gluemap_source
         check_gluemap_source(source, old)
-    elif old["status"] != "completed" or not old["method"].startswith("VidMap + "):
-        raise ValueError("Initialization requires a completed VidMap run")
+    elif not old["method"].startswith("VidMap + "):
+        raise ValueError("Initialization requires a VidMap run")
+    elif old["status"] == "cameras_exported":
+        from .camera_export import check_camera_export
+        checked = check_camera_export(source, old)
+        model = {name for name in checked["files_sha256"] if name.startswith("vidmap/rec/")}
+        actual = {str(p.relative_to(source)) for p in (source / "vidmap/rec").glob("*.bin")}
+        if not model or model != actual:
+            raise ValueError("VidMap camera export differs from its native sparse model")
+    elif old["status"] != "completed":
+        raise ValueError("Initialization requires completed VidMap cameras or mesh")
     photos = inventory(args.photos.resolve())
     for field in ("sequence_sha256", "content_sha256"):
         if photos[field] != old["input_" + field]:
@@ -145,6 +154,7 @@ def prepare_comparison(args, out, report):
 
 
 def run(args):
+    preparing = time.monotonic()
     out = args.out.resolve()
     if args.resume:
         report = json.loads((out / "run.json").read_text())
@@ -155,6 +165,8 @@ def run(args):
                 report = prepare_solv3r(args, pending)
             else:
                 report = prepare(args, pending)
+            report["stage_seconds"]["prepare"] = round(time.monotonic() - preparing, 3)
+            write_json(pending / "run.json", report)
     if args.resume:
         if report["source_sha256"] != code_identity():
             raise ValueError("Pipeline source changed; do not silently reuse its cache")
@@ -208,6 +220,7 @@ def run(args):
             return
     if args.prepare_only:
         return
+    verifying = time.monotonic()
     os.environ["HOUSE2MESH_DEVICE"] = args.device
     from .keystone_runtime import device_name
     device_name()
@@ -215,8 +228,13 @@ def run(args):
         subprocess.run([sys.executable, "scripts/download_keystone.py", "--verify-only"], cwd=ROOT, check=True)
     if report["config"]["matcher"] == "LoMaR":
         subprocess.run([sys.executable, "scripts/download_keystone_loma_r.py", "--verify-only"], cwd=ROOT, check=True)
-    lock = (out / ".run.lock").open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    report["stage_seconds"].setdefault("runtime_checks", round(time.monotonic() - verifying, 3))
+    with (out / ".run.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run_locked(args, out, report)
+
+
+def run_locked(args, out, report):
     commands = [(stage, [sys.executable, "scripts/stages/run_keystone.py", "--run", str(out), "--stage", stage])
                 for stage in ("initial", "retrieval", "matching", "refinement", "cameras")]
     if not args.camera_only:
@@ -258,11 +276,14 @@ def run(args):
         from .keystone_omega import check_import
         check_import(args.omega_import, out, report)
     if args.camera_only:
+        sealing = time.monotonic()
         from scripts.stages.export_keystone_camera_only import export_viewing_frames
         from .camera_export import seal_camera_export
         export_viewing_frames(out, Path(report["reused_from"]) if report.get("reused_from") else out)
         seal_camera_export(out)
         report = json.loads((out / "run.json").read_text())
+        report["stage_seconds"]["camera_checks"] = round(time.monotonic() - sealing, 3)
+        report["elapsed_seconds"] = sum(report["stage_seconds"].values())
         report.update(finished_utc=datetime.now(timezone.utc).isoformat(),
                       total_reconstruction_seconds=report["elapsed_seconds"])
         write_json(out / "run.json", report)

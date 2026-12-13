@@ -1,5 +1,6 @@
 """Full RoMa-Omega + ImLoc-style depth with immutable existing cameras."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -252,12 +253,17 @@ def check_frozen(out, report, originals=False):
         raise ValueError('Inference source checkout changed')
 
 
-def pair_identity(run, rows, pair):
-    report = read(run / 'run.json')
-    return json_digest({'names': [rows[i]['name'] for i in pair], 'config': report['config'],
-                        'matcher_adapter': sha256(ROOT / 'house2mesh/imloc_matcher.py'),
-                        'omega_adapter': sha256(ROOT / 'house2mesh/vidmap_omega.py'),
-                        'pins': read(ROOT / 'runtime/vidmap/omega.json')})
+def pair_context(config):
+    """Snapshot the shared part of the cache identity once per matching pass."""
+    return {'config': config, 'matcher_adapter': sha256(ROOT / 'house2mesh/imloc_matcher.py'),
+            'omega_adapter': sha256(ROOT / 'house2mesh/vidmap_omega.py'),
+            'pins': read(ROOT / 'runtime/vidmap/omega.json')}
+
+
+def pair_identity(run, rows, pair, *, context=None):
+    if context is None:
+        context = pair_context(read(run / 'run.json')['config'])
+    return json_digest({'names': [rows[i]['name'] for i in pair], **context})
 
 
 def pair_path(run, i, j):
@@ -284,6 +290,7 @@ def import_matches(source, run):
     available = {(previous[i]['name'], previous[j]['name']): (i, j)
                  for i, j in read(source / 'dense_graph.json')['pairs']}
     upstream_imports = read(source / 'cache_reuse.json')['pairs'] if (source / 'cache_reuse.json').exists() else {}
+    original, target_context = pair_context(old['config']), pair_context(report['config'])
     imports = {}
     for i, j in read(run / 'dense_graph.json')['pairs']:
         pair = available.get((rows[i]['name'], rows[j]['name']))
@@ -296,7 +303,7 @@ def import_matches(source, run):
                 report['input_artifacts_sha256'][a['image']] != old['input_artifacts_sha256'][b['image']]):
                 raise ValueError('Dense cache image identity/grid differs: ' + a['name'])
         src, dst = pair_path(source, *pair), pair_path(run, i, j)
-        identity = pair_identity(source, previous, pair)
+        identity = pair_identity(source, previous, pair, context=original)
         validate_pair_cache(src, identity, upstream_imports.get(src.name))
         with np.load(src) as data:
             identity = str(data['identity'])
@@ -314,7 +321,7 @@ def import_matches(source, run):
             # Neither inference nor triangulation writes an existing match file.
             os.link(src, dst)
         imports[dst.name] = {'source_pair': list(pair), 'source_identity': identity,
-                             'target_identity': pair_identity(run, rows, (i, j)), 'sha256': digest}
+                             'target_identity': pair_identity(run, rows, (i, j), context=target_context), 'sha256': digest}
         if len(imports) % 500 == 0:
             print(f'Imported and validated {len(imports)} dense pairs', flush=True)
     manifest = {'source_run': str(source), 'source_commit': old['source_commit'],
@@ -364,58 +371,88 @@ def import_component_matches(source, out):
 def match_pairs(run, device, selected=None, model=None):
     from .imloc_matcher import load_matcher, match_pair
     rows, report = read(run / 'optimized_cameras.json')['cameras'], read(run / 'run.json')
-    pairs = [tuple(p) for p in read(run / 'dense_graph.json')['pairs']]
+    graph_data = read(run / 'dense_graph.json')
+    pairs = graph_data['pairs']
     if selected is not None:
-        neighbours = read(run / 'dense_graph.json')['neighbours']
+        neighbours = graph_data['neighbours']
         pairs = sorted({tuple(sorted((i,j))) for i in selected for j in neighbours[i]})
-    started, timings, cached = time.monotonic(), [], 0
+    started = time.monotonic()
+    context = pair_context(report['config'])
     imported = read(run / 'cache_reuse.json')['pairs'] if (run / 'cache_reuse.json').exists() else {}
-    new_pairs = sum(not pair_path(run, *pair).exists() for pair in pairs)
-    print(f'Matching {len(pairs)} pairs: {new_pairs} new, {len(pairs)-new_pairs} existing to validate/reuse', flush=True)
-    for number, pair in enumerate(pairs, 1):
+    todo = []
+    for pair in pairs:
         path = pair_path(run, *pair)
-        identity = pair_identity(run, rows, pair)
+        identity = pair_identity(run, rows, pair, context=context)
         if path.exists():
             validate_pair_cache(path, identity, imported.get(path.name))
-            cached += 1
-            continue
-        if path.name in imported:
+        elif path.name in imported:
             raise ValueError('Imported dense pair cache is missing: ' + str(path))
-        if model is None:
-            model = load_matcher(device)
-        i, j = pair
-        start = time.monotonic()
-        arrays = match_pair(model, run / rows[i]['image'], run / rows[j]['image'],
-                            grid_shape(rows[i], report['config']['depth_max_side']),
-                            grid_shape(rows[j], report['config']['depth_max_side']))
-        inference = time.monotonic() - start
+        else:
+            todo.append((pair, path, identity))
+    cached = len(pairs) - len(todo)
+    print(f'Matching {len(pairs)} pairs: {len(todo)} new, {cached} validated', flush=True)
+    validated = time.monotonic()
+    if todo and model is None:
+        model = load_matcher(device)
+    matching_started = time.monotonic()
+
+    def store(number, path, identity, arrays, inference):
+        before = time.monotonic()
         save_npz(path, **arrays, identity=identity, inference_seconds=inference)
-        timings.append({'inference_seconds': inference, 'total_seconds': time.monotonic() - start})
-        if len(timings) <= 3 or number % 10 == 0 or number == len(pairs):
-            mean = np.mean([x['total_seconds'] for x in timings])
-            print(f'Matched {number}/{len(pairs)} pairs ({cached} cached); last inference {inference:.2f}s; '
-                  f'mean with storage {mean:.2f}s; new matching ETA {max(0,new_pairs-len(timings))*mean/3600:.2f}h', flush=True)
-    result = {'pairs': len(pairs), 'cached': cached, 'new_pairs': len(timings),
-              'seconds': time.monotonic() - started, 'device': device,
-              'mean_new_pair_seconds': float(np.mean([x['total_seconds'] for x in timings])) if timings else None,
-              'mean_inference_seconds': float(np.mean([x['inference_seconds'] for x in timings])) if timings else None}
+        saved = time.monotonic()
+        if number <= 3 or number % 10 == 0 or number == len(todo):
+            mean = (saved - matching_started) / number
+            print(f'Matched {cached+number}/{len(pairs)} pairs ({cached} cached); last inference {inference:.2f}s; '
+                  f'mean with storage {mean:.2f}s; new matching ETA {(len(todo)-number)*mean/3600:.2f}h', flush=True)
+        return saved - before
+
+    # Only CPU arrays cross the thread boundary. Overlap one lossless write
+    # with the next inference, then wait before handing off another pair.
+    pending = None
+    inference_seconds = storage_seconds = 0.
+    side = report['config']['depth_max_side']
+    with ThreadPoolExecutor(max_workers=1) as writer:
+        for number, ((i, j), path, identity) in enumerate(todo, 1):
+            before = time.monotonic()
+            arrays = match_pair(model, run / rows[i]['image'], run / rows[j]['image'],
+                                grid_shape(rows[i], side), grid_shape(rows[j], side))
+            inference = time.monotonic() - before
+            inference_seconds += inference
+            if pending is not None:
+                storage_seconds += pending.result()
+            pending = writer.submit(store, number, path, identity, arrays, inference)
+        if pending is not None:
+            storage_seconds += pending.result()
+    finished = time.monotonic()
+    result = {'pairs': len(pairs), 'cached': cached, 'new_pairs': len(todo),
+              'seconds': finished - started, 'device': device,
+              'cache_validation_seconds': validated - started, 'model_load_seconds': matching_started - validated,
+              'mean_new_pair_seconds': (finished - matching_started) / len(todo) if todo else None,
+              'mean_inference_seconds': inference_seconds / len(todo) if todo else None,
+              'mean_storage_seconds': storage_seconds / len(todo) if todo else None}
     if selected is None:
         write_json(run / 'matching.json', result)
     return model, result
 
 
-def depth_arguments(run, index, stride=1):
-    rows, report = read(run / 'optimized_cameras.json')['cameras'], read(run / 'run.json')
+def depth_inputs(run):
+    return (read(run / 'optimized_cameras.json')['cameras'],
+            read(run / 'dense_graph.json').get('neighbours'),
+            read(run / 'run.json')['config']['depth_max_side'])
+
+
+def depth_arguments(run, index, stride=1, *, inputs=None):
+    rows, graph_neighbours, max_side = inputs or depth_inputs(run)
     row = rows[index]
-    height, width = grid_shape(row, report['config']['depth_max_side'])
+    height, width = grid_shape(row, max_side)
     ys, xs = np.mgrid[:height:stride, :width:stride]
     pixels = np.column_stack([xs.ravel(), ys.ravel()])
-    neighbours = read(run / 'dense_graph.json')['neighbours'][index]
+    neighbours = graph_neighbours[index]
     matches, confidence, ks, exts = [], [], [], []
     for j in neighbours:
         with np.load(pair_path(run, index, j)) as data:
             field = data['forward' if index < j else 'backward'][::stride, ::stride]
-        target_shape = grid_shape(rows[j], report['config']['depth_max_side'])
+        target_shape = grid_shape(rows[j], max_side)
         matches.append(normalized_to_pixels(field[..., :2], *target_shape).reshape(-1, 2))
         confidence.append(field[..., 2].reshape(-1))
         ks.append(resized_intrinsics(rows[j], *target_shape))
@@ -425,12 +462,13 @@ def depth_arguments(run, index, stride=1):
     return pixels, resized_intrinsics(row, height, width), np.asarray(row['world_to_camera']), np.asarray(ks), np.asarray(exts), np.stack(matches, axis=1), np.stack(confidence, axis=1)
 
 
-def estimate_depth(run, index):
-    row = read(run / 'optimized_cameras.json')['cameras'][index]
-    report = read(run / 'run.json')
-    shape = grid_shape(row, report['config']['depth_max_side'])
+def estimate_depth(run, index, *, inputs=None):
+    inputs = inputs or depth_inputs(run)
+    rows, _, max_side = inputs
+    row = rows[index]
+    shape = grid_shape(row, max_side)
     started = time.monotonic()
-    args = depth_arguments(run, index)
+    args = depth_arguments(run, index, inputs=inputs)
     depth, count, rms = triangulate_pixels(*args)
     with Image.open(run / row['image']) as source:
         image = cv2.resize(np.asarray(source.convert('RGB')), (shape[1], shape[0]), interpolation=cv2.INTER_AREA)
@@ -467,16 +505,51 @@ def scale_check(run, index):
     return result
 
 
-def depth_stage(run):
-    rows = read(run / 'optimized_cameras.json')['cameras']
-    counts = []
-    for i in range(len(rows)):
+def depth_worker_count(requested, views):
+    """Respect the job's CPU allocation even on a large shared host."""
+    available = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+    for name in ('HOUSE2MESH_THREADS', 'SLURM_CPUS_PER_TASK'):
+        if os.environ.get(name):
+            available = min(available, int(os.environ[name]))
+    if min(requested, available) < 1:
+        raise ValueError('Depth worker and CPU counts must be positive')
+    return min(requested, available, max(1, views))
+
+
+def depth_views(run, indices, workers, *, inputs=None, resume=False):
+    """Share immutable camera metadata. Each task owns just one depth checkpoint."""
+    inputs = inputs or depth_inputs(run)
+
+    def compute(i):
         saved = run / 'depth' / f'{i:06d}.json'
-        result = read(saved) if saved.exists() and saved.with_suffix('.npz').exists() else estimate_depth(run, i)
+        if resume and saved.is_file() and saved.with_suffix('.npz').is_file():
+            return read(saved)
+        return estimate_depth(run, i, inputs=inputs)
+
+    if workers == 1:
+        yield from map(compute, indices)
+        return
+    # NumPy releases the GIL during the expensive geometry. Preserve camera
+    # order for the summary, scale-check tie breaks, and fusion.
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        yield from pool.map(compute, indices)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def depth_stage(run, workers=4):
+    inputs = depth_inputs(run)
+    rows = inputs[0]
+    workers = depth_worker_count(workers, len(rows))
+    print(f'Triangulating {len(rows)} views with {workers} CPU worker(s)', flush=True)
+    counts = []
+    results = depth_views(run, range(len(rows)), workers, inputs=inputs, resume=True)
+    for i, result in enumerate(results):
         counts.append(result)
         if i < 3 or i % 10 == 0 or i == len(rows) - 1:
             print(f"Depth {i+1}/{len(rows)}: {result['valid_pixels']}/{result['total_pixels']} valid pixels; {result['seconds']:.2f}s", flush=True)
-    summary = {'views': counts, 'valid_pixels': sum(x['valid_pixels'] for x in counts),
+    summary = {'views': counts, 'workers': workers, 'valid_pixels': sum(x['valid_pixels'] for x in counts),
                'views_with_depth': sum(x['valid_pixels'] > 0 for x in counts), 'device': 'cpu', 'dtype': 'float64'}
     if summary['valid_pixels']:
         reference = max(counts, key=lambda x: x['valid_pixels'])['index']
@@ -520,17 +593,26 @@ def run_command(command, log):
 
 
 def run(args):
+    preparing = time.monotonic()
     out = args.out.resolve()
-    report = read(out / 'run.json') if args.resume else prepare(args)
+    prepared = None if args.resume else prepare(args)
+    with (out / '.run.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        report = read(out / 'run.json') if args.resume else prepared
+        run_locked(args, out, report, preparing)
+
+
+def run_locked(args, out, report, preparing):
     cache_source = str(args.reuse_matches_from.resolve()) if args.reuse_matches_from else None
     if (configuration(args) != report['config'] or str(args.camera_run.resolve()) != report['reused_from'] or
             args.device != report['device'] or cache_source != report.get('match_cache_source')):
         raise ValueError('Resume configuration differs')
-    lock = (out / '.run.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     check_frozen(out, report, originals=True)
     if cache_source:
         report = import_component_matches(Path(cache_source), out)
+    if not args.resume:
+        report['stage_seconds']['prepare'] = round(time.monotonic() - preparing, 3)
+        write_json(out / 'run.json', report)
     if args.prepare_only:
         return
     if report.get('source_sha256') and report['source_sha256'] != code_identity():
@@ -538,12 +620,17 @@ def run(args):
     if not (out / 'preflight.json').exists():
         report.update(status='preflight', stage='preflight')
         write_json(out / 'run.json', report)
+        started = time.monotonic()
         try:
-            run_command([sys.executable, 'scripts/checks/check_imloc.py', '--run', str(out), '--device', args.device], out / 'preflight.log')
+            run_command([sys.executable, 'scripts/checks/check_imloc.py', '--run', str(out), '--device', args.device,
+                         '--depth-workers', str(args.depth_workers)], out / 'preflight.log')
         except BaseException as exc:
             report.update(status='failed', error=str(exc))
             write_json(out / 'run.json', report)
             raise
+        # Include interpreter startup, model loading and checks, even when
+        # preflight pairs and depths are reused by the main pass.
+        report['stage_seconds']['preflight'] = round(time.monotonic() - started, 3)
         report.update(status='prepared', stage='preflight_passed')
         report.pop('error', None)
         write_json(out / 'run.json', report)
@@ -602,6 +689,8 @@ def run(args):
                 print(datetime.now(timezone.utc).isoformat(), f"Group {component['id']}: starting {stage}", flush=True)
                 if stage in ('matching', 'depth'):
                     command = [sys.executable, '-m', 'house2mesh.imloc', '--worker', stage, '--out', str(crun), '--device', args.device]
+                    if stage == 'depth':
+                        command.extend(['--depth-workers', str(args.depth_workers)])
                 else:
                     command = ['sh', 'scripts/stages/fuse_vidmap.sh', '--run', str(crun), '--voxel', str(args.voxel)] if stage == 'fusion' else [
                         'sh', 'scripts/checks/check_keystone_mesh.sh', '--run', str(crun)]
@@ -625,9 +714,13 @@ def run(args):
             parent['components'] = report['components']
             write_json(out / 'run.json', parent)
         report = read(out / 'run.json')
+        verifying = time.monotonic()
         check_frozen(out, report, originals=True)
         if report['source_sha256'] != code_identity():
             raise ValueError('Execution source changed while the reconstruction was running')
+        timings = report.setdefault('stage_seconds', {})
+        timings.setdefault('verify_inputs', round(time.monotonic() - verifying, 3))
+        report['elapsed_seconds'] = sum(report['stage_seconds'].values())
         report.update(status='completed', stage='completed', finished_utc=datetime.now(timezone.utc).isoformat(),
                       result_note='Full RoMa-Ω / fixed-camera ImLoc-style mesh completed; visual comparison pending. Small unsupported groups remain separate.')
         report.pop('error', None)
@@ -638,8 +731,6 @@ def run(args):
         report.update(status='failed', error=str(exc))
         write_json(out / 'run.json', report)
         raise
-    finally:
-        lock.close()
 
 
 def main():
@@ -651,17 +742,20 @@ def main():
     cli.add_argument('--device', choices=('mps','cuda','cpu'), default='mps')
     cli.add_argument('--neighbours', type=int, default=12)
     cli.add_argument('--depth-max-side', type=int, default=504)
+    cli.add_argument('--depth-workers', type=int, default=4, help='Maximum concurrent CPU depth views')
     cli.add_argument('--voxel', type=float, default=.04)
     cli.add_argument('--prepare-only', action='store_true')
     cli.add_argument('--preflight-only', action='store_true')
     cli.add_argument('--resume', action='store_true')
     cli.add_argument('--worker', choices=('matching','depth'), help=argparse.SUPPRESS)
     args = cli.parse_args()
+    if args.depth_workers < 1:
+        cli.error('--depth-workers must be positive')
     if args.worker:
         if args.worker == 'matching':
             match_pairs(args.out.resolve(), args.device)
         else:
-            depth_stage(args.out.resolve())
+            depth_stage(args.out.resolve(), args.depth_workers)
         return
     if not args.camera_run or args.neighbours < 4 or args.neighbours > 12 or args.depth_max_side < 14 or args.voxel <= 0:
         cli.error('Require --camera-run, 4–12 neighbours, depth size >=14 and positive voxel')

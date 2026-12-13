@@ -12,6 +12,8 @@ that reuse saved cameras or matches. Supply each listed input with `--input NAME
 Flags override the JSON file. Unspecified settings use pipeline defaults.
 Use `./h2m run --help` for all options. The [example](vidmap.json) uses the
 same VidMap camera settings as the default pipeline.
+Combined pipelines export checked cameras from VidMap and build only the final
+mesh. Use `--pipeline vidmap` to generate VidMap’s own mesh.
 
 | Method | Parameters to vary |
 | --- | --- |
@@ -21,13 +23,24 @@ same VidMap camera settings as the default pipeline.
 | GLUEMAP | `--model` selects `vggt_omega`, `pi3x` or `pi3`. Install the same model with `./h2m setup --gluemap vggt_omega`. |
 | DA3 Streaming | `--chunk-size`, `--overlap` |
 
+RoMa-Ω depth runs up to four CPU views in parallel. Use `--depth-workers 1`
+for serial execution or to limit memory on large depth grids.
+
 `--voxel` controls final fusion in arbitrary export units. Start at `0.04` and
 adjust for your capture’s scale. Smaller voxels can increase memory use sharply.
 Use `gluemap-reference` with `--input reference=PATH` for a shared export scale.
 
 By default runs go to `output/<pipeline>/`. The portable `config.json` stores
-method settings. `workflow.json` records paths, commands, dependency pins and
-artifacts. Keep the same checkout, inputs, options and output path for `--resume`.
+method settings. `workflow.json` records paths, commands, dependency pins,
+artifacts and elapsed seconds for each stage and the run. Timings accumulate
+across resumes and exclude pauses between invocations. Follow a run in another
+terminal with `python3 -m house2mesh.progress output/base`.
+
+For a breakdown, see `stage_seconds` in each stage’s `run.json`. In
+`mesh/matching.json`, inference and storage overlap. Use `mean_new_pair_seconds`
+for wall time per new pair.
+
+Keep the same checkout, inputs, options and output path for `--resume`.
 The CPU-only classical pipeline requires a fresh output for each run.
 
 For existing weights, set `HOUSE2MESH_MODELS_DIR` and run `./h2m setup --preloaded`.

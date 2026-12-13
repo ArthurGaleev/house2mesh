@@ -89,6 +89,18 @@ def scene(n=40, views=8):
 
 
 class ImLocGeometryTests(unittest.TestCase):
+    def test_noisy_and_converged_pixels_are_independent(self):
+        *args, _ = scene(n=39, views=12)
+        rng = np.random.default_rng(92)
+        args[5][::2] += rng.normal(0, 2., args[5][::2].shape)
+        args[5][::3, :4] += 90.
+        args[6][::5, 3:] = 0.
+        together = triangulate_pixels(*args)
+        separate = triangulate_pixels(*args, tile_size=1)
+        np.testing.assert_array_equal(together[1], separate[1])
+        np.testing.assert_allclose(together[0], separate[0], rtol=1e-10)
+        np.testing.assert_allclose(together[2], separate[2], atol=1e-9)
+
     def test_exact_depth_rotations_intrinsics_and_axial_convention(self):
         *args, expected = scene()
         depth, count, rms = triangulate_pixels(*args, tile_size=11)
@@ -172,6 +184,69 @@ class ImLocGeometryTests(unittest.TestCase):
                 (source/'optimized_cameras.json').write_text('modified cameras')
                 with self.assertRaisesRegex(ValueError, 'Camera control changed'):
                     check_frozen(run, report)
+
+
+class DepthWorkerTests(unittest.TestCase):
+    def test_preflight_time_is_retained_on_resume(self):
+        from house2mesh.imloc import configuration, read, run
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(out=root, resume=False, camera_run=root/'source', device='cpu',
+                                   neighbours=4, depth_max_side=28, depth_workers=2, voxel=.04,
+                                   reuse_matches_from=None, preflight_only=True, prepare_only=False)
+            report = {'stage_seconds': {}, 'config': configuration(args), 'device': args.device,
+                      'reused_from': str(args.camera_run.resolve())}
+
+            def preflight(cmd, log):
+                self.assertEqual(cmd[cmd.index('--depth-workers') + 1], '2')
+                write_json(root/'preflight.json', {'passed': True, 'source_sha256': {}})
+
+            with patch('house2mesh.imloc.prepare', return_value=report), patch('house2mesh.imloc.check_frozen'), \
+                    patch('house2mesh.imloc.code_identity', return_value={}), \
+                    patch('house2mesh.imloc.run_command', side_effect=preflight) as launch, \
+                    patch('house2mesh.imloc.time.monotonic', side_effect=[0, 3, 4, 11, 12]):
+                run(args)
+                args.resume = True
+                run(args)
+            self.assertEqual(launch.call_count, 1)
+            self.assertEqual(read(root/'run.json')['stage_seconds'], {'prepare': 3, 'preflight': 7})
+
+    def test_cpu_limits(self):
+        import os
+        from house2mesh.imloc import depth_worker_count
+        with patch.object(os, 'sched_getaffinity', return_value={1, 7, 9}, create=True), \
+                patch.dict(os.environ, {'HOUSE2MESH_THREADS': '6', 'SLURM_CPUS_PER_TASK': '4'}):
+            self.assertEqual(depth_worker_count(4, 9), 3)
+            self.assertEqual(depth_worker_count(2, 9), 2)
+            self.assertEqual(depth_worker_count(4, 1), 1)
+            os.environ['SLURM_CPUS_PER_TASK'] = '1'
+            self.assertEqual(depth_worker_count(4, 9), 1)
+            with self.assertRaises(ValueError):
+                depth_worker_count(0, 9)
+
+    def test_parallel_resume_orders_views_and_retries_partial_files(self):
+        from threading import Barrier
+        from house2mesh.imloc import depth_views
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            write_json(run / 'depth/000001.json', {'index': 1})
+            (run / 'depth/000001.npz').touch()
+            (run / 'depth/000000.npz').touch()
+            write_json(run / 'depth/000002.json', {'index': -1})
+            barrier = Barrier(2, timeout=5)
+
+            def compute(root, index, *, inputs):
+                self.assertIn(index, (0, 2))
+                barrier.wait()
+                return {'index': index}
+
+            with patch('house2mesh.imloc.estimate_depth', side_effect=compute):
+                result = list(depth_views(run, [2, 1, 0], 2, inputs=('shared',), resume=True))
+            self.assertEqual([r['index'] for r in result], [2, 1, 0])
+            for workers in (1, 2):
+                with patch('house2mesh.imloc.estimate_depth', side_effect=OSError('read failure')):
+                    with self.assertRaisesRegex(OSError, 'read failure'):
+                        list(depth_views(run, [1], workers, inputs=('shared',)))
 
 
 class ImLocEmptyComponentTests(unittest.TestCase):
@@ -271,6 +346,51 @@ class ImLocEmptyComponentTests(unittest.TestCase):
 
 
 class ImLocReuseTests(unittest.TestCase):
+    def test_matching_overlaps_one_write_and_waits_before_reporting_success(self):
+        from threading import Event
+        from house2mesh.imloc import match_pairs, save_npz
+        with tempfile.TemporaryDirectory() as directory:
+            _, run, rows = self.cache_fixture(Path(directory))
+            write_json(run / 'dense_graph.json', {'pairs': [[0, 1], [0, 2]]})
+            writing, inferring = Event(), Event()
+
+            def infer(model, first, second, *shapes):
+                if second.name == 'c':
+                    inferring.set()
+                    self.assertTrue(writing.wait(5))
+                return {'forward': np.full((*shapes[0], 3), 1 if second.name == 'a' else 2, np.float32)}
+
+            def store(path, **values):
+                if path.name == '000000-000001.npz':
+                    writing.set()
+                    self.assertTrue(inferring.wait(5))
+                save_npz(path, **values)
+
+            with patch('house2mesh.imloc_matcher.match_pair', side_effect=infer), \
+                    patch('house2mesh.imloc.save_npz', side_effect=store):
+                _, result = match_pairs(run, 'cpu', model=object())
+            self.assertEqual(result['new_pairs'], 2)
+            self.assertGreater(result['mean_storage_seconds'], 0)
+            for j in (1, 2):
+                path = run / f'matches/000000-{j:06d}.npz'
+                validate_pair_cache(path, pair_identity(run, rows, (0, j)))
+                with np.load(path) as pair:
+                    np.testing.assert_array_equal(pair['forward'], j)
+            with patch('house2mesh.imloc_matcher.load_matcher', side_effect=AssertionError('cached')):
+                _, cached = match_pairs(run, 'cpu')
+            self.assertEqual(cached['cached'], 2)
+            self.assertIsNone(cached['mean_new_pair_seconds'])
+
+    def test_last_write_failure_does_not_publish_matching_summary(self):
+        from house2mesh.imloc import match_pairs
+        with tempfile.TemporaryDirectory() as directory:
+            _, run, _ = self.cache_fixture(Path(directory))
+            with patch('house2mesh.imloc_matcher.match_pair', return_value={}), \
+                    patch('house2mesh.imloc.save_npz', side_effect=OSError('disk full')):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    match_pairs(run, 'cpu', model=object())
+            self.assertFalse((run / 'matching.json').exists())
+
     def camera_only_fixture(self, root):
         source = root / 'source'
         (source / 'inputs').mkdir(parents=True)

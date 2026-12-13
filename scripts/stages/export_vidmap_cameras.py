@@ -83,7 +83,32 @@ def export(run, model=None, method="VidMap", selected=None, minimum_cameras=3):
     print(json.dumps(report["coverage"], indent=2))
 
 
+def seal_vidmap_cameras(run):
+    """Export the same viewing frame as fusion and bind the native Keystone seed."""
+    from house2mesh.camera_export import seal_camera_export
+    from house2mesh.dense_geometry import camera_view_export
+
+    report = json.loads((run / "run.json").read_text())
+    rows = json.loads((run / "optimized_cameras.json").read_text())["cameras"]
+    view = camera_view_export(run, rows, report)
+    write_json(run / "cameras.json", view)
+    write_json(run / "upright.json", {**view["upright"], "glb_from_world": view["glb_from_world"]})
+    write_json(run / "dense_alignment.json", {"type": "native VidMap coordinates", "scale": 1.0,
+                                              "rotation": np.eye(3).tolist(), "translation": [0., 0., 0.]})
+    write_json(run / "component_plan.json", [
+        {"id": 0, "run": ".", "name": "Main reconstruction", "placement": "native camera frame",
+         "camera_count": len(rows), "model_exports": ["vidmap/rec"]}])
+    report["upright"] = view["upright"]
+    write_json(run / "run.json", report)
+    seal_camera_export(run, evidence=("coverage.json",))
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--run", type=Path, required=True)
-    export(cli.parse_args().run.resolve())
+    cli.add_argument("--camera-only", action="store_true")
+    args = cli.parse_args()
+    root = args.run.resolve()
+    export(root)
+    if args.camera_only:
+        seal_vidmap_cameras(root)

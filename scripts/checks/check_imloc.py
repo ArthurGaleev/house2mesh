@@ -12,7 +12,7 @@ import numpy as np
 from scipy.ndimage import map_coordinates
 import torch
 
-from house2mesh.imloc import (ROOT, code_identity, depth_arguments, estimate_depth, grid_shape,
+from house2mesh.imloc import (ROOT, code_identity, depth_views, depth_worker_count, grid_shape,
                              match_pairs, read, run_command, scale_check)
 from house2mesh.imloc_matcher import load_matcher, sample_prediction
 from house2mesh.inputs import sha256, write_json
@@ -50,7 +50,7 @@ def preflight_views(neighbours):
     return first, triplet, selected
 
 
-def check(run, device):
+def check(run, device, depth_workers=4):
     suite = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_imloc.py')
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
         raise RuntimeError('Independent geometry tests failed')
@@ -105,10 +105,9 @@ def check(run, device):
     del model
     if device == 'mps':
         torch.mps.empty_cache()
-    depths = []
-    for index in selected:
-        value = estimate_depth(run, index)
-        depths.append(value)
+    workers = depth_worker_count(depth_workers, len(selected))
+    depths = list(depth_views(run, selected, workers))
+    for value in depths:
         print('Preflight depth:', value, flush=True)
     if not all(x['valid_pixels'] > 0 for x in depths[:3]):
         raise RuntimeError('No valid depth for the local fusion triplet')
@@ -130,7 +129,7 @@ def check(run, device):
     result = {'passed': True, 'seconds': time.monotonic()-started, 'device':device, 'torch':torch.__version__,
               'full_model_cpu_parity': 'not remeasured; reused previously exercised full-Omega backend',
               'coordinate_checks': sampled, 'full_model_stage_counts':dict(counts), 'backbone_input_shapes': sorted({tuple(s) for s in shapes}),
-              'matching':matching,'depth':depths,'scale':scale,'mesh':read(smoke/'completion_check.json'),
+              'matching':matching,'depth':depths,'depth_workers':workers,'scale':scale,'mesh':read(smoke/'completion_check.json'),
               'fusion_triplet':triplet, 'selection_policy':'Most connected eligible reference and its first two saved neighbours; spaced probes retained',
               'control_grids':read(run/'dense_graph.json')['depth_grids_match_control'],
               'source_sha256':code_identity(),'assets':assets,'independent_geometry_tests':True,
@@ -143,5 +142,6 @@ if __name__ == '__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--run',required=True,type=Path)
     cli.add_argument('--device',choices=('mps','cuda','cpu'),default='mps')
+    cli.add_argument('--depth-workers', type=int, default=4)
     args=cli.parse_args()
-    check(args.run.resolve(),args.device)
+    check(args.run.resolve(),args.device,args.depth_workers)

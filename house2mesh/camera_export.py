@@ -21,7 +21,7 @@ def component_path(value):
     return path
 
 
-def seal_camera_export(run, max_side=504):
+def seal_camera_export(run, max_side=504, *, evidence=('pose_support.json', 'refinement.json')):
     """Seal the output of native camera export; never opens depth files or meshes."""
     report = read(run / 'run.json')
     plans = read(run / 'component_plan.json')
@@ -65,7 +65,7 @@ def seal_camera_export(run, max_side=504):
             for path in sorted((root / component_path(model)).glob('*.bin')):
                 files[str(path.relative_to(run))] = sha256(path)
         count += len(rows)
-    for name in ('frame_map.json', 'photo_inventory.json', 'pose_support.json', 'component_plan.json', 'refinement.json'):
+    for name in ('frame_map.json', 'photo_inventory.json', 'component_plan.json', *evidence):
         files[name] = sha256(run / name)
     contract = {'schema': SCHEMA, 'passed': True, 'camera_count': count,
                 'input_sequence_sha256': report['input_sequence_sha256'],
